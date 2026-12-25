@@ -1,0 +1,62 @@
+# Every pull request runs check and verify side by side on its head commit. Both have to pass before it's merged into main.
+# Neither asks a model, and no job reads a secret.
+name: ci
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15   # the setup's share beside the gate's own limit
+    concurrency:
+      group: ci-${{ github.ref }}-check
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}   # what is merged, not GitHub's own merge commit
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: just check
+        timeout-minutes: 5
+      - name: The gate changed no file
+        if: success() || failure()
+        run: git status --porcelain --untracked-files=all | tee /dev/stderr | (! grep -q .)
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: check-logs
+          path: .cache/omc/
+          include-hidden-files: true
+          if-no-files-found: ignore
+  verify:
+    name: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: ci-${{ github.ref }}-verify
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0   # the design check compares with origin/main
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: just verify
+        timeout-minutes: 20
+      - run: just design-integrity-check
+      - name: The gate changed no file
+        if: success() || failure()
+        run: git status --porcelain --untracked-files=all | tee /dev/stderr | (! grep -q .)
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: verify-logs
+          path: .cache/omc/
+          include-hidden-files: true
+          if-no-files-found: ignore

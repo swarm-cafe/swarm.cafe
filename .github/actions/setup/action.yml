@@ -1,0 +1,18 @@
+# The tools the gates need. The job checks the repository out first, because this action lives in it.
+name: setup
+description: just, uv, Dart (the links check) and Java 21 (TLC)
+runs:
+  using: composite
+  steps:
+    - uses: extractions/setup-just@v4
+    - uses: astral-sh/setup-uv@v10.4.2
+      with:
+        enable-cache: true
+        cache-dependency-glob: "**/uv.lock"
+    - uses: dart-lang/setup-dart@v1.9.0
+      with:
+        sdk: "3.12.2"
+    - uses: actions/setup-java@v6.3.0
+      with:
+        distribution: temurin
+        java-version: "21"

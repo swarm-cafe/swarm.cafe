@@ -1,0 +1,49 @@
+# The official release, started by hand from main: check and verify run once more on the commit, then it gets the next
+# version's tag, and GitHub shows it as the current release.
+name: release
+run-name: Release (${{ inputs.bump }})
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Which part of the version goes up (the first release is always v0.1.0)"
+        type: choice
+        options: [patch, minor, major]
+        default: minor
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  gates:
+    name: gates
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: just check
+        timeout-minutes: 5
+      - run: just verify
+        timeout-minutes: 20
+  release:
+    name: release
+    needs: gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write   # the tag and the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUMP: ${{ inputs.bump }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: .github/release.sh
