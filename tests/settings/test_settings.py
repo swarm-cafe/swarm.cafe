@@ -5,6 +5,7 @@ import re
 from collections.abc import Callable, Mapping
 from datetime import timedelta
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import pytest
@@ -13,7 +14,19 @@ import yaml
 from swarm_cafe.chat.team import Member
 from swarm_cafe.projects.settings import read_project, read_shared
 from swarm_cafe.providers import REAL, Provider, Trouble
-from swarm_cafe.settings import GATES_YAML, PROJECT, SHARED, Employee, Gate, Model, Person, Repository, Settings, Wrong
+from swarm_cafe.settings import (
+    GATES_YAML,
+    PROJECT,
+    SHARED,
+    Employee,
+    Gate,
+    Model,
+    Person,
+    Repository,
+    Settings,
+    Wrong,
+    models_in,
+)
 from swarm_cafe.workflow.types import CI_AGENT, CODER, DEV_LEAD, ENGINEERING_MANAGER, PRODUCT_MANAGER, QA_LEAD
 
 
@@ -24,7 +37,7 @@ class Scripted:
     secret_variable = "SCRIPTED_TOKEN"
     cheapest = Model("scripted", "script", None)
 
-    def login(self, show: Callable[[str], None], ask: Callable[[str], str]) -> str:
+    def login(self, show: Callable[[str], None], ask: Callable[[str], str], stop: Event) -> str:
         return "a token"
 
     def ready_to_login(self) -> None:
@@ -92,6 +105,16 @@ def test_the_default_files_are_valid():
     assert (settings.tools.base, settings.tools.setup, settings.tools.caches) == ("debian:trixie-slim", (), {})
 
 
+def test_the_port_of_the_website():
+    def port(text: str) -> int:
+        return read_shared(text, REAL).port
+
+    assert (port(SHARED), port(""), port("port: 1024"), port("port: 65535")) == (4747, 4747, 1024, 65535)
+    assert problems(changed("port=1023")) == ("port: 1023 isn't allowed, it has to be 1024 or more",)
+    assert problems(changed("port=65536")) == ("port: 65536 isn't allowed, it has to be 65535 or less",)
+    assert problems(changed("port='4747'")) == ("port: '4747' isn't a number",)
+
+
 @pytest.mark.rule("R2.2-2", "R2.2-3")
 def test_a_difficulty_picks_the_default_providers_model():
     high, medium = Model("claude", "fable", "high"), Model("claude", "opus", "high")
@@ -105,6 +128,22 @@ def test_a_difficulty_picks_the_default_providers_model():
     providers = "providers={'claude': {}, 'scripted': {'difficulties': {'medium': 'script', 'high': 'script'}}}"
     other = read(changed("default_provider='scripted'", "transitions='script'", providers), BOTH)
     assert {employee.model for employee in other.employees} == {Model("scripted", "script", None)}
+
+
+def test_the_models_are_shown_also_of_settings_with_mistakes():
+    shown = models_in(PROJECT)
+    assert shown["product manager"] == Model("claude", "fable", "high") and shown["coder"].name == "opus"
+    given = """
+    providers: {claude: {difficulties: {hard: opus}}}
+    employees:
+      - {name: Ada, role: coder, difficulty: hard}
+      - {name: Bo, role: nothing, provider: other, model: big max}
+      - {name: Cy, difficulty: gone}
+      - {name: [7], model: 5}
+      - 7
+    """
+    assert models_in(given) == {"Ada": Model("claude", "opus", None), "Bo": Model("other", "big", "max")}
+    assert models_in("employees: {") == models_in("7") == models_in("providers: 7\nemployees: 7") == {}
 
 
 def test_a_model_for_transitions_that_is_left_out_is_the_providers_cheapest():

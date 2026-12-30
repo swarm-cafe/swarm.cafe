@@ -10,13 +10,16 @@ from pathlib import Path
 
 import pytest
 
+from swarm_cafe import letters
+from swarm_cafe.chat.chat import Place, Post
+from swarm_cafe.chat.team import HUMAN
 from swarm_cafe.core.core import Core
 from swarm_cafe.core.inputs import WriteEpic
-from swarm_cafe.store.db import Store, in_use
+from swarm_cafe.projects.store import Refusal
+from swarm_cafe.store.db import Store, take_lock
+from swarm_cafe.website.pages import Read, page
 from tests.support.chains import after_ours, ours
 from tests.support.commands import Commands, ctrl_c
-
-SHOP = ("--project", "shop")
 
 
 @pytest.fixture
@@ -53,9 +56,9 @@ def test_serve_migrates_and_says_so(ready: Commands):
         assert before.execute(title).fetchall() == after.execute(title).fetchall() != []
         # the definition of the search index has changed, so it was filled again
         assert after.execute("SELECT count(*) FROM chat_search").fetchone() == (1,)
-    assert ready("tickets").code == 0
-    assert ready("chat", *SHOP, "write", "#product", "I'd like a cart").code == 0
-    again = ready("serve", when={"for you: epic 2, I'd like a cart": ctrl_c})  # it works with what it migrated
+    wish = Post("another", HUMAN, Place("product"), "I'd like a cart")
+    letters.put(ready.project().chat, letters.packed(wish), wish.id)
+    again = ready("serve", when={"for you: epic #2, I'd like a cart": ctrl_c})  # it works with what it migrated
     assert again.code == 0 and "The database was" not in again.out
     assert list(ready.project().copies.iterdir()) == [copy]
 
@@ -82,53 +85,54 @@ def test_nothing_is_migrated_while_something_is_wrong(ready: Commands, breaks: C
     breaks(ready)
     assert ready.start().code == code
     assert version(ready) == 1 and not ready.project().copies.exists()
-    assert not in_use(ready.project().database)
+    assert is_free(ready)
 
 
-@pytest.mark.parametrize(
-    "command", [["tickets"], ["tickets", "1"], ["chat", *SHOP], ["chat", *SHOP, "write", "#dev", "Hello"]]
-)
-def test_tickets_and_chat_say_to_start_the_swarm_first(ready: Commands, command: list[str]):
+def test_a_page_never_migrates(ready: Commands):
+    """Only the swarm does, and the website says why it has nothing to show."""
+    no_image(ready)
+    assert ready.start().code == 0
     before = ready.project().database.read_bytes()
-    said = ready(*command)
-    assert said.code == 1 and "Run `swarmcafe serve` first" in said.err
+    with pytest.raises(Refusal) as refused, Read(ready.home(), ready.clock(), chain=ready.chain) as read:
+        page(read, "/p/shop/board/epics")
+    assert "Run `swarmcafe serve` first" in str(refused.value)
     assert ready.project().database.read_bytes() == before
-    assert not ready.project().copies.exists() and not ready.project().chat.exists()
+    assert not ready.project().copies.exists()
 
 
-def refusal(there: Commands, command: str) -> str:
+def is_free(there: Commands) -> bool:
+    """Nobody has kept its database open."""
+    take_lock(there.project().database, "a test").close()
+    return True
+
+
+def refusal(there: Commands) -> str:
     """The swarm starts without this project, and says so in `#help`."""
-    if command != "serve":
-        said = there(command, *SHOP)
-        assert said.code == 1
-        return said.err
     said = there.start()
     assert (said.code, said.err) == (0, "") and "The project shop doesn't run" in said.out
     return there.told().split("The project shop doesn't run")[-1]
 
 
-@pytest.mark.parametrize("command", ["serve", "tickets", "chat"])
-def test_a_newer_database_says_to_update(ready: Commands, command: str):
+def test_a_newer_database_says_to_update(ready: Commands):
     give_version(ready, 7)
     ready.machine().unbuildable = "no such package: jsut"
-    said = refusal(ready, command)
+    said = refusal(ready)
     assert "newer version of swarm.cafe. Update swarm.cafe" in said
     assert "jsut" not in said  # nothing else is looked at
 
 
-@pytest.mark.parametrize("command", ["serve", "tickets"])
-def test_a_withdrawn_version_says_which_copy_to_put_back(ready: Commands, command: str):
+def test_a_withdrawn_version_says_which_copy_to_put_back(ready: Commands):
     database = ready.project().database
     assert ready("serve", when={"is running": ctrl_c}).code == 0
     [copy] = ready.project().copies.iterdir()
     for file in ready.chain.folder.glob("0003.*"):  # it was wrong, and version 4 is there instead
         file.rename(file.with_name(file.name.replace("0003", "0004")))
-    said = refusal(ready, command)
+    said = refusal(ready)
     assert "withdrawn" in said
     for part in (copy, f"{database}-wal", f"{database}-shm"):
         assert str(part) in said
     copy.unlink()
-    said = refusal(ready, command)
+    said = refusal(ready)
     assert str(ready.project().copies) in said and "swarmcafe remove" in said
 
 
@@ -136,10 +140,10 @@ def test_a_failed_migration_says_what_and_where_the_copy_is(ready: Commands):
     script = ready.chain.folder / "0003.run.sql"
     right = script.read_text()
     script.write_text(right + "INSERT INTO nowhere VALUES (1);\n")
-    said = refusal(ready, "serve")
+    said = refusal(ready)
     [copy] = ready.project().copies.iterdir()
     assert "no such table: nowhere" in said and "Nothing in it has changed" in said and str(copy) in said
-    assert version(ready) == 1 and not in_use(ready.project().database)
+    assert version(ready) == 1 and is_free(ready)
     script.write_text(right)
     assert ready("serve", when={"is running": ctrl_c}).code == 0
     assert version(ready) == 3 and list(ready.project().copies.iterdir()) == [copy]
@@ -147,9 +151,9 @@ def test_a_failed_migration_says_what_and_where_the_copy_is(ready: Commands):
 
 def test_without_a_copy_nothing_is_migrated(ready: Commands):
     ready.project().copies.touch()  # so there can't be a folder
-    said = refusal(ready, "serve")
+    said = refusal(ready)
     assert "couldn't be copied" in said and "room" in said
-    assert version(ready) == 1 and not in_use(ready.project().database)
+    assert version(ready) == 1 and is_free(ready)
 
 
 def test_ctrl_c_during_the_migration_changes_nothing(ready: Commands, monkeypatch: pytest.MonkeyPatch):
@@ -162,14 +166,13 @@ def test_ctrl_c_during_the_migration_changes_nothing(ready: Commands, monkeypatc
         patched.setattr("swarm_cafe.chat.search.refill", refill)
         said = ready("serve")
     assert said.code == 0 and "is running" not in said.out
-    assert version(ready) == 1 and not in_use(ready.project().database)
+    assert version(ready) == 1 and is_free(ready)
 
 
-@pytest.mark.parametrize("command", ["serve", "tickets"])
-def test_a_damaged_database_says_how_to_put_a_copy_back(ready: Commands, command: str):
+def test_a_damaged_database_says_how_to_put_a_copy_back(ready: Commands):
     database = ready.project().database
     database.write_bytes(b"no database at all" * 1000)
-    said = refusal(ready, command)
+    said = refusal(ready)
     assert "ut back a copy that works" in said
     assert f"{database}-wal" in said and f"{database}-shm" in said
 

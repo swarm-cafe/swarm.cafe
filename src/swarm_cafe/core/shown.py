@@ -116,6 +116,7 @@ class Reviewed:
     text: str | None
     findings: tuple[Found, ...]
     new: bool  # nothing was handed in since
+    id: int = field(default=0, compare=False)
 
 
 @dataclass(frozen=True)
@@ -448,7 +449,7 @@ def _reviews(con: sqlite3.Connection, ticket: int, handed_in: int) -> tuple[Revi
     found: list[Reviewed] = []
     for row in rows:
         said = _found(con, "event = ?", row["id"])
-        found.append(Reviewed(row["role"], row["sha"], row["text"], said, row["id"] > handed_in))
+        found.append(Reviewed(row["role"], row["sha"], row["text"], said, row["id"] > handed_in, row["id"]))
     return tuple(found)
 
 

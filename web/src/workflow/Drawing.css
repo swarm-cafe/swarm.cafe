@@ -1,0 +1,16 @@
+.drawing { display: block; flex: none; margin: 0 auto; }
+.drawing [role=button] { cursor: pointer; outline: 0; }
+.drawing .line { fill: none; stroke: var(--wf-line); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.drawing .reach { fill: none; stroke: transparent; stroke-width: 12; }
+.drawing .back .line:not(.head) { stroke-dasharray: 4 4; }
+.drawing .from .line { stroke: var(--wf-selected); stroke-width: 2; }
+.drawing .way .line { stroke: var(--wf-way); stroke-width: 2.2; }
+.drawing .arrow:hover .line, .drawing .arrow:focus-visible .line { stroke-width: 3; }
+.drawing .arrow.selected .line { stroke-width: 3.4; }
+.drawing rect { fill: var(--card-bg); stroke: var(--card-border-hover); }
+.drawing .state:hover rect { fill: var(--card-chosen); }
+.drawing text { fill: var(--fg); font-size: 14px; }
+.drawing .ticket { fill: var(--wf-way); font-size: 13px; font-weight: 600; }
+.drawing .was rect { stroke: var(--wf-way); }
+.drawing .here rect { stroke-width: 2; }
+.drawing .state.selected rect, .drawing .state:focus-visible rect { stroke: var(--wf-selected); stroke-width: 2; }

@@ -14,6 +14,7 @@ How its errors read. No spike has seen a usage limit yet:
 import re
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
+from threading import Event
 from typing import Any, cast
 
 from swarm_cafe.providers import Trouble, claude_login
@@ -36,8 +37,8 @@ class Claude:
     secret_variable = "CLAUDE_CODE_OAUTH_TOKEN"
     cheapest = Model("claude", "sonnet", "low")
 
-    def login(self, show: Callable[[str], None], ask: Callable[[str], str]) -> str:
-        return claude_login.login(show, ask)
+    def login(self, show: Callable[[str], None], ask: Callable[[str], str], stop: Event) -> str:
+        return claude_login.login(show, ask, stop)
 
     def ready_to_login(self) -> None:
         claude_login.program()

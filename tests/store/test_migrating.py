@@ -181,7 +181,7 @@ def test_a_reader_sees_the_old_state_to_its_end(tmp_path: Path, path: Path):
     old = Chain(tmp_path / "old", tmp_path / "old" / "0001.sql")
     old.folder.mkdir()
     old.schema.write_text(ONE)
-    with reading(path, old) as con:  # `swarmcafe tickets` of the version before
+    with reading(path, old) as con:  # a page of the version before
         assert migrate(path, chain) is not None
         assert [tuple(row) for row in con.execute("SELECT id, source, first FROM ticket")] == TICKETS
     assert is_migrated(path)

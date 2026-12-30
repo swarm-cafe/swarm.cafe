@@ -1,0 +1,16 @@
+.messages { position: relative; flex: 1; min-height: 0; }
+.messages .list { display: flex; flex-direction: column; height: 100%; padding-bottom: 14px; overflow: auto; overflow-anchor: none; }
+.messages .room { flex: 1; } /* a few messages are at the bottom */
+.messages .begins, .messages .older { flex: none; padding: 20px 20px 8px; color: var(--muted); text-align: left; }
+.messages .older:hover { color: var(--fg); }
+.messages .missed { position: absolute; bottom: 12px; left: 50%; padding: 4px 14px; border-radius: 16px; background: var(--sb-active); color: var(--sb-active-fg); box-shadow: var(--shadow); font-size: 13px; font-weight: 700; transform: translateX(-50%); }
+.divider { flex: none; display: flex; align-items: center; gap: 12px; margin: 8px 20px; }
+.divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.divider span { padding: 2px 14px; border: 1px solid var(--border); border-radius: 20px; font-size: 13px; font-weight: 700; }
+.divider.new { margin: 4px 20px; color: var(--count); }
+.divider.new::before, .divider.new::after { background: var(--count); }
+.divider.new span { padding: 0; border: 0; }
+.note { flex: none; margin: 0 20px 20px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-2); color: var(--muted); overflow-wrap: anywhere; }
+.working-on { flex: none; padding: 4px 20px 14px; color: var(--muted); font-size: 13px; }
+.working-on a { color: var(--fg); font-weight: 600; text-decoration: none; }
+.working-on a:hover { text-decoration: underline; }

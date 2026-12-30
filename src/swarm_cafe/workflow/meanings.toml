@@ -1,0 +1,384 @@
+# What the website says about every state and transition. It's word for word what docs/implementation/workflow.md says,
+# except where that names states and transitions as the code does (`answered`, and the epic's `built`) or its own sections
+# (the epic's `code_review` and `ci`), or has two texts for one name (`mr-approved-half-way`). `check` compares the two.
+
+[epic.states.backlog]
+meaning = "The product manager writes the epic and its stories, and agrees on them with you."
+
+[epic.states.ready]
+meaning = "The epic waits until the swarm says there's room. While an epic that fixes the tests of an import isn't merged or cancelled, no other one starts. Plain code then makes the epic's branch from the latest `main`, or brings it up to date with that. Afterwards the product manager checks that the epic and its stories still make sense, and changes the protected files."
+
+[epic.states.in_progress]
+meaning = "The stories and follow-ups are built. When they're all done, the latest `main` is brought in. A conflict becomes a follow-up, and so does a check that fails once `main` is in. After findings, the dev lead first turns them into follow-ups."
+
+[epic.states.product_review]
+meaning = "The product manager reviews every story and checks that the epic does what it says, with all stories working together. If a story has to change, this is where it happens, after your yes. After follow-ups, only what changed. The product manager judges whether what you said is a yes, and only hands in a clear one. The same goes for a change in Ready, and in Backlog for an epic that comes from an improvement."
+
+[epic.states.code_review]
+meaning = "The dev lead reviews the epic as one change. After follow-ups, only what changed. Before the review ends, the dev lead plans what has to happen between the merges, if anything does."
+
+[epic.states.qa_review]
+meaning = "The QA lead checks that every rule is really tested. After follow-ups, only what changed."
+
+[epic.states.ci]
+meaning = "The epic waits for its turn, since only one at a time goes through CI and Release. Plain code then rebases it on `main` if needed, opens the merge request and runs the whole suite. Only when the suite fails does the CI agent start. It fixes minor issues itself, and the suite runs again."
+
+[epic.states.release]
+meaning = "Plain code merges the merge request into `main`. If the project requires an approval, it waits for that first."
+
+[epic.states.blocked]
+meaning = "Somebody has been asked and hasn't settled it yet. The epic remembers the state it came from and what was asked."
+
+[epic.states.done]
+meaning = "The product manager tells you that the epic is merged."
+
+[epic.states.cancelled]
+meaning = "Nothing more happens. The epic stays readable."
+
+[epic.transitions.agreed]
+title = "You said yes"
+applies = "the epic doesn't come from an improvement you approved, isn't Ready at once, you agreed to it and its stories, and at least one of them isn't cancelled"
+
+[epic.transitions.proposal-approved]
+title = "An improvement you approved"
+applies = "it comes from an improvement you approved, and the product manager has written it, with at least one story that isn't cancelled"
+
+[epic.transitions.ready-at-once]
+title = "Part of an import"
+applies = "it fixes tests that failed already when the project was imported, or adopts a repository, and it's written, with at least one story that isn't cancelled"
+
+[epic.transitions.started]
+title = "The work begins"
+applies = "the swarm says there is room, the product manager checked it against `main` without a problem, and no other epic fixes the tests of an import. Of several that do, the first one starts"
+
+[epic.transitions.built]
+title = "All its stories are built"
+applies = "all its stories are in Product Review, done or cancelled, every finding is fixed by a finished task, solved by the product manager or accepted by you, and the latest `main` is in"
+
+[epic.transitions.product-approved]
+title = "The product manager approved it"
+applies = "the product manager has no findings, and all stories are done or cancelled"
+
+[epic.transitions.product-findings]
+title = "The product manager has findings"
+applies = "the product manager has findings"
+
+[epic.transitions.code-approved]
+title = "The dev lead approved it"
+applies = "the dev lead has no findings"
+
+[epic.transitions.code-findings]
+title = "The dev lead has findings"
+applies = "the dev lead has findings"
+
+[epic.transitions.qa-approved]
+title = "The QA lead approved it"
+applies = "the QA lead has no findings"
+
+[epic.transitions.qa-findings]
+title = "The QA lead has findings"
+applies = "the QA lead has findings"
+
+[epic.transitions.ci-passed]
+title = "CI passed"
+applies = "it's the epic's turn, and the whole suite passed on the commit, on top of the latest `main`"
+
+[epic.transitions.ci-failed]
+title = "CI failed"
+applies = "the CI agent found a real problem, or bringing in `main` has conflicts"
+
+[epic.transitions.mr-findings]
+title = "A change asked for in a comment"
+applies = "somebody asks for a change on the merge request"
+
+[epic.transitions.mr-changes-requested]
+title = "A change asked for in a review"
+applies = "a review on the merge request requests changes, and says which"
+
+[epic.transitions.needs-explanation]
+title = "A review that doesn't say what to change"
+applies = "a review on the merge request requests changes, and says nothing"
+
+[epic.transitions.main-moved]
+title = "CI has to run again"
+applies = "nothing of the epic is merged yet, and `main` moved, the merge is blocked, 3 tries to merge failed, or the epic was cancelled and no merge has begun. With several repositories also when a review requests changes without saying which. There, a merge that has begun is finished first"
+
+[epic.transitions.merged]
+title = "Merged"
+applies = "the epic is merged into the `main` of every repository that it changes, and no release task is open"
+
+[epic.transitions.needs-approval]
+title = "An approval is needed"
+applies = "the project requires an approval, yours or one on the merge request, and the epic hasn't got one yet that still counts. Half way only for yours, and once the rest has passed CI and no change can be built"
+
+[epic.transitions.ci-passed-half-way]
+title = "CI passed, half way"
+applies = "the epic is half way, no merge has begun, no change can be built, and since the last one the whole suite passed on what isn't merged yet, on top of the latest `main`"
+
+[epic.transitions.ci-failed-half-way]
+title = "CI failed, half way"
+applies = "the epic is half way, no merge has begun, and the CI agent found a real problem, or bringing in `main` has conflicts"
+
+[epic.transitions.mr-findings-half-way]
+title = "A change asked for in a comment, half way"
+applies = "the epic is half way, and somebody asks for a change on a merge request"
+
+[epic.transitions.mr-changes-requested-half-way]
+title = "A change asked for in a review, half way"
+applies = "the epic is half way, and a review on a merge request requests changes, and says which"
+
+[epic.transitions.mr-approved-half-way]
+title = "Approved on the merge request, half way"
+applies = "the epic is half way and waits for an approval, and all approvals that the merge request needs are there"
+
+[epic.transitions.approved]
+title = "You approved the merge"
+applies = "the epic waits for your approval, isn't half way, and you gave it"
+
+[epic.transitions.mr-approved]
+title = "Approved on the merge request"
+applies = "the epic waits for approval on the merge request, isn't half way, and all that are needed are there"
+
+[epic.transitions.changes-wanted]
+title = "You want a change first"
+applies = "the epic waits for your approval, isn't half way, and you want something changed first"
+
+[epic.transitions.mr-findings-while-waiting]
+title = "A change asked for in a comment"
+applies = "the epic waits for an approval or for what should change, isn't half way, and somebody asks for a change on the merge request"
+
+[epic.transitions.mr-changes-requested-while-waiting]
+title = "A change asked for in a review"
+applies = "the epic waits for an approval or for what should change, isn't half way, and a review on the merge request requests changes and says which"
+
+[epic.transitions.review-withdrawn]
+title = "The review was withdrawn"
+applies = "the epic waits for what should change, and no review without a text requests changes any more"
+
+[epic.transitions.findings-accepted]
+title = "You accept what is left"
+applies = "it was blocked after 3 rounds of follow-ups, and you accept the open findings. They can come from a review, from CI or from `main`, but none may stand for work that was lost with a cancelled task"
+
+[epic.transitions.import-wanted]
+title = "You want the change"
+applies = "it was blocked by commits or by a change that somebody wants, isn't half way, and you want it in the epic"
+
+[epic.transitions.approved-half-way]
+title = "You approved the next merge"
+applies = "the epic is half way and waits for your approval, and you gave it"
+
+[epic.transitions.changes-wanted-half-way]
+title = "You want a change first, half way"
+applies = "the epic is half way and waits for your approval, and you want something changed first"
+
+[epic.transitions.import-wanted-half-way]
+title = "You want the change, half way"
+applies = "the epic is half way, was blocked by commits or by a change that somebody wants, and you want it in the epic"
+
+[epic.transitions.merged-by-hand]
+title = "Merged by somebody else"
+applies = "somebody else merged the last of its merge requests, nothing is left to do in another repository, and no task of the epic is in Release"
+
+[epic.transitions.interfered]
+title = "Somebody else stepped in"
+applies = "somebody else pushed commits to its branch, closed its merge request or deleted its branch, or merged one of several repositories before the epic was ready, or in CI and Release somebody wants more than a small change on the merge request. You haven't been asked about it yet, no merge of the epic has begun, what was merged just now is written down, and not everything is merged"
+
+[epic.transitions.drop-wanted]
+title = "You don't want the change"
+applies = "it was blocked by commits or by a change that somebody wants, and you don't want it"
+
+[epic.transitions.reopen-wanted]
+title = "You want to go on"
+applies = "its merge request was closed, its branch deleted or a part of it merged, and you want to go on"
+
+[epic.transitions.cancel]
+title = "Cancelled"
+applies = "the ticket, the one above it, or a task it builds on was cancelled, or all stories of an epic you agreed to were, and neither it nor anything below it is in Release. An epic that has merged a part already can be cancelled there, while no merge is running"
+
+[epic.transitions.ask]
+title = "A question"
+applies = "the state's work left a question that has to be answered first"
+
+[epic.transitions.clash]
+title = "Two things that don't fit together"
+applies = "several transitions apply, and no priority decides between them"
+
+[epic.transitions.answered]
+title = "An answer"
+applies = "the ticket was blocked by a question, and the reply settles it"
+
+[story.states.backlog]
+meaning = "The story is written and agreed on as part of its epic."
+
+[story.states.ready]
+meaning = "The story waits for its epic to start."
+
+[story.states.in_progress]
+meaning = "The dev lead creates the tasks, and the coders build and test them. A test that needs several tasks together is a task of its own. A plan with a circle, or with a rule that has no task, is refused when it's saved. After findings, only the new tasks."
+
+[story.states.product_review]
+meaning = "The story waits until all stories of its epic are here or done. The product manager then reviews it with the whole epic. If the story itself has to change, the product manager changes it now, after your yes."
+
+[story.states.blocked]
+meaning = "Somebody has been asked and hasn't settled it yet. The story remembers the state it came from and what was asked."
+
+[story.states.done]
+meaning = "Nothing more happens. Later follow-ups belong to the epic."
+
+[story.states.cancelled]
+meaning = "Nothing more happens. The story stays readable."
+
+[story.transitions.agreed]
+title = "Its epic is agreed on"
+applies = "its epic is Ready"
+
+[story.transitions.started]
+title = "Its epic begins"
+applies = "its epic has started"
+
+[story.transitions.built]
+title = "All its tasks are done"
+applies = "the dev lead has finished planning, all tasks are done or cancelled, and every rule and every finding is covered by a task that wasn't cancelled, or the finding was accepted by you"
+
+[story.transitions.product-approved]
+title = "The product manager approved it"
+applies = "the product manager reviewed the epic and has no findings on this story"
+
+[story.transitions.product-findings]
+title = "The product manager has findings"
+applies = "the product manager has findings on this story or changed it, and the epic is back in In Progress"
+
+[story.transitions.cancel]
+title = "Cancelled"
+applies = "the ticket, the one above it, or a task it builds on was cancelled, or all stories of an epic you agreed to were, and neither it nor anything below it is in Release. An epic that has merged a part already can be cancelled there, while no merge is running"
+
+[story.transitions.ask]
+title = "A question"
+applies = "the state's work left a question that has to be answered first"
+
+[story.transitions.clash]
+title = "Two things that don't fit together"
+applies = "several transitions apply, and no priority decides between them"
+
+[story.transitions.answered]
+title = "An answer"
+applies = "the ticket was blocked by a question, and the reply settles it"
+
+[task.states.ready]
+meaning = "The task waits for a coder. A release task waits for its epic's release. No coder ever takes a `merge` or a `wait`."
+
+[task.states.in_progress]
+meaning = "A coder builds the task or fixes what came back. Check runs when it hands in, and only what passes is committed. A task that came back waits here for any free coder, who takes it before new tasks."
+
+[task.states.code_review]
+meaning = "The dev lead checks the code against the plan. After a fix, only what changed."
+
+[task.states.qa_review]
+meaning = "The QA lead checks that the rules the task touches are really tested. After a fix, only what changed."
+
+[task.states.ci]
+meaning = "Plain code runs the whole suite on the task's commit. No CI agent is started: a failure goes back to the coder, with the output."
+
+[task.states.release]
+meaning = "The task is merged into the epic's branch, one task at a time, and check runs on the merged code."
+
+[task.states.blocked]
+meaning = "Somebody has been asked and hasn't settled it yet. The task remembers the state it came from and what was asked."
+
+[task.states.done]
+meaning = "Nothing more happens."
+
+[task.states.cancelled]
+meaning = "Nothing more happens. The task stays readable."
+
+[task.transitions.take]
+title = "A coder takes it"
+applies = "a coder is free, every task it builds on is done, and no other task has the epic's worktree. It's no `merge` and no `wait`, and a `change` only once its epic is half way"
+
+[task.transitions.repository-merged]
+title = "The repository is merged"
+applies = "it's a `merge` whose repository is in `main`, its epic is in Release with everything that a merge needs, every task it builds on is done, and no change that something led to half way is open. When somebody else merged it with everything ready, it doesn't wait for the tasks it builds on. While a change of that repository is open, it always waits"
+
+[task.transitions.wait-over]
+title = "What it waited for is there"
+applies = "it's a `wait`, its epic is in Release, every task it builds on is done, and its command has succeeded"
+
+[task.transitions.said-over]
+title = "You said that it is there"
+applies = "it's a `wait`, its epic is in Release, every task it builds on is done, and you said that it's there. It doesn't matter whether it has a command"
+
+[task.transitions.built]
+title = "The coder is finished"
+applies = "the coder is finished, and check passes on the commit"
+
+[task.transitions.code-approved]
+title = "The dev lead approved it"
+applies = "the dev lead reviewed the commit without findings"
+
+[task.transitions.code-findings]
+title = "The dev lead has findings"
+applies = "the dev lead has findings"
+
+[task.transitions.qa-approved]
+title = "The QA lead approved it"
+applies = "the QA lead reviewed the commit without findings, and the task is not tagged Require CI"
+
+[task.transitions.qa-approved-to-ci]
+title = "Approved, and CI is required"
+applies = "the QA lead reviewed the commit without findings, and the task is tagged Require CI"
+
+[task.transitions.qa-findings]
+title = "The QA lead has findings"
+applies = "the QA lead has findings, and a coder can fix them all within the plan"
+
+[task.transitions.qa-findings-to-lead]
+title = "Findings that need a new plan"
+applies = "the QA lead has findings, and at least one needs a new plan"
+
+[task.transitions.ci-passed]
+title = "CI passed"
+applies = "CI passed on the commit"
+
+[task.transitions.ci-failed]
+title = "CI failed"
+applies = "CI failed on the commit"
+
+[task.transitions.merged]
+title = "Merged"
+applies = "the task is merged into the epic's branch. A `change` waits until a merge of its epic that has begun is finished"
+
+[task.transitions.merge-failed]
+title = "It couldn't be merged"
+applies = "there was a conflict, check failed on the merged code, or the merge failed 3 times"
+
+[task.transitions.import-wanted]
+title = "You want the change"
+applies = "it was blocked by commits, you want them in the task, and no other task has the epic's worktree"
+
+[task.transitions.interfered]
+title = "Somebody else stepped in"
+applies = "somebody else pushed commits to the branch of its draft, closed the draft or deleted the branch, and you haven't been asked about it yet"
+
+[task.transitions.drop-wanted]
+title = "You don't want the change"
+applies = "it was blocked by commits, you don't want them, and no other task has the epic's worktree"
+
+[task.transitions.reopen-wanted]
+title = "You want to go on"
+applies = "its draft was closed or its branch deleted, you want to go on, and no other task has the epic's worktree"
+
+[task.transitions.cancel]
+title = "Cancelled"
+applies = "the ticket, the one above it, or a task it builds on was cancelled, or all stories of an epic you agreed to were, and neither it nor anything below it is in Release. An epic that has merged a part already can be cancelled there, while no merge is running"
+
+[task.transitions.ask]
+title = "A question"
+applies = "the state's work left a question that has to be answered first"
+
+[task.transitions.clash]
+title = "Two things that don't fit together"
+applies = "several transitions apply, and no priority decides between them"
+
+[task.transitions.answered]
+title = "An answer"
+applies = "the ticket was blocked by a question or by findings that need a new plan, and the reply settles it"

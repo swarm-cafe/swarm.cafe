@@ -41,20 +41,6 @@ class Refused(Exception):
         self.assumption = assumption
 
 
-def in_use(path: Path) -> bool:
-    """Whether a process has this database open now."""
-    try:
-        lock = Path(f"{path}.lock").open()
-    except FileNotFoundError:
-        return False
-    with lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return True
-    return False
-
-
 def take_lock(path: Path, holder: str) -> IO[str]:
     """Nobody else can open this database until the lock is closed. Raises `StoreInUse`."""
     file = Path(f"{path}.lock")
@@ -75,7 +61,8 @@ def take_lock(path: Path, holder: str) -> IO[str]:
 
 
 def _lock(lock: IO[str]) -> None:
-    """Tries it for a moment, since `in_use` has it for an instant too."""
+    """Tries it for a moment, since a program that has just been started can still have that of a swarm that is
+    gone, for an instant."""
     for _ in range(5):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

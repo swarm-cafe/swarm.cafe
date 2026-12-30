@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from threading import Event
 from typing import Any, Literal, Protocol
 
 from swarm_cafe.settings import Model
@@ -20,6 +21,11 @@ class Trouble:
 class NoLogin(Exception):
     """Why nobody can sign in: what's wrong and what is possible."""
 
+    def __init__(self, text: str, on_the_website: str | None = None):
+        """`on_the_website`: the same for whoever signs in there, when `text` is only right at a terminal."""
+        super().__init__(text)
+        self.on_the_website = text if on_the_website is None else on_the_website
+
 
 class Provider(Protocol):
     @property
@@ -36,11 +42,12 @@ class Provider(Protocol):
         """The environment variable that gives an agent its sign-in."""
         ...
 
-    def login(self, show: Callable[[str], None], ask: Callable[[str], str]) -> str:
-        """Does the whole sign-in with somebody at a terminal, and gives what it's signed in with.
+    def login(self, show: Callable[[str], None], ask: Callable[[str], str], stop: Event) -> str:
+        """Does the whole sign-in with somebody at a terminal or on the website, and gives what it's signed in with.
 
-        Raises `NoLogin` with what's wrong and what is possible. `show` prints a line. `ask` puts its question once and
-        never waits: it gives the line that was typed since then, with its end, or nothing.
+        Raises `NoLogin` with what's wrong and what is possible, also soon after `stop` is set. `show` prints a line,
+        which ends with a link if it has one. `ask` puts its question once and never waits: it gives the line that was
+        typed since then, with its end, or nothing.
         """
         ...
 

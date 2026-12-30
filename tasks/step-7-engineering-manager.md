@@ -11,8 +11,9 @@
 - **Noticing** by code: a limit is exceeded, times keep rising, a ticket isn't moving, or it keeps going back and forth.
 - **The engineering manager**, started only when one of these needs judgement. It gets the right employee to act.
 - **Proposals:** one thread for each problem, with the numbers, which you approve or deny. An approved one becomes an epic
-  that is Ready at once.
-- **The page about speed** on the website, with its stories and pictures.
+  that is Ready at once. A proposal is also an item in Activity, which waits for you until you've answered.
+- **The page about speed** on the website, with an address, its stories and pictures. What it shows is
+  described in `src/swarm_cafe/website/data.py`, like that of every page.
 
 ## Not in this step
 
@@ -20,7 +21,7 @@ Starting epics, which the scheduler does since step 3.
 
 ## Documents
 
-- `docs/architecture/scheduling.md` (sections 1 and 7), `website.md` (section 3)
+- `docs/architecture/scheduling.md` (sections 1 and 7), `website.md` (section 4)
 - Rules: T2.1, T4.2, T10.11, T12.1, T12.3, T12.4, T12.5, T12.6
 
 ## Done when

@@ -1,10 +1,11 @@
-"""What you write, on its way to the swarm: files that a command leaves in a folder, and the swarm takes in."""
+"""What you write, on its way to the swarm: files that the website leaves in a folder, and the swarm takes in."""
 
 import json
 import os
 import tempfile
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,10 @@ class Letter:
     id: str
     what: Mapping[str, Any]
     file: Path
+
+    @property
+    def written(self) -> datetime:
+        return datetime.fromtimestamp(int(self.file.name.partition("-")[0]) / 1e9, UTC)
 
 
 def put(folder: Path, what: Mapping[str, Any], id: str) -> None:

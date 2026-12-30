@@ -170,7 +170,7 @@ class _Client:
         except GithubException as error:
             raise self._meaning(error) from None
         except OSError as error:  # every failed connection
-            raise Unreachable(f"GitHub can't be reached: {error}") from None
+            raise Unreachable(f"GitHub can't be reached: {_why(error, path)}") from None
         except ValueError:
             raise Unreachable("GitHub's answer was cut off") from None
 
@@ -182,10 +182,15 @@ class _Client:
         if error.status == 429 or error.status == 403 and spent:
             return Unreachable(f"GitHub's limit is reached: {said}")
         if error.status == 401:
-            return SignInRefused(
-                f"GitHub doesn't accept the sign-in any more. Sign in again with `{self._sign_in}`", self._sign_in
-            )
+            wrong = "GitHub doesn't accept the sign-in any more"
+            return SignInRefused(f"{wrong}. Sign in again with `{self._sign_in}`", self._sign_in, wrong)
         return Denied(error.status, said)
+
+
+def _why(error: OSError, path: str) -> str:
+    """Without the address that was asked, which can have a code in it."""
+    failed: object = error.args[0] if error.args else None
+    return str(getattr(failed, "reason", None) or error).replace(path, "…")
 
 
 class Anybody(_Client):
@@ -211,7 +216,8 @@ class AppApi(_Client):
         try:
             auth.create_jwt()
         except Exception:  # of the libraries below, each has its own
-            raise SignInRefused(f"the key for GitHub is damaged. Sign in again with `{sign_in}`", sign_in) from None
+            wrong = "the key for GitHub is damaged"
+            raise SignInRefused(f"{wrong}. Sign in again with `{sign_in}`", sign_in, wrong) from None
         super().__init__(auth, address, TIMEOUT, 0, sign_in)
 
     def owner(self) -> str:
@@ -225,13 +231,29 @@ class AppApi(_Client):
             made = self._ask("POST", f"/app/installations/{installation}/access_tokens", given)
         except Denied as error:
             if error.status == 404 and error.said == "Integration not found":
-                raise SignInRefused(
-                    f"the app isn't on GitHub any more. Make a new one with `{self._sign_in}`", self._sign_in
-                ) from None
+                wrong = "the app isn't on GitHub any more"
+                how = f"Make a new one with `{self._sign_in}`"
+                raise SignInRefused(f"{wrong}. {how}", self._sign_in, wrong) from None
             if error.status in (404, 422):
                 return None
             raise
         return made["token"], datetime.fromisoformat(made["expires_at"])
+
+
+class AccountApi(_Client):
+    """Your own account, without any repository."""
+
+    def __init__(self, token: str, address: str = ADDRESS, *, sign_in: str = SIGN_IN):
+        super().__init__(Auth.Token(token), address, TIMEOUT, 0, sign_in)
+
+    def may_change_ci(self) -> bool | None:
+        """As that of `Api`. It also says whether GitHub takes the token at all."""
+        return _may_change_ci(self._call("GET", "/user")[0])
+
+
+def _may_change_ci(headers: dict[str, Any]) -> bool | None:
+    said: str = headers.get("x-oauth-scopes", "")
+    return "workflow" in said.split(", ") if said else None
 
 
 class Api(_Client):
@@ -533,8 +555,7 @@ class Api(_Client):
     def may_change_ci(self) -> bool | None:
         """Whether this sign-in may push changes of the project's workflows. None: GitHub doesn't say, as for a token
         with rights of its own for each repository."""
-        said: str = self._call("GET", self._at)[0].get("x-oauth-scopes", "")
-        return "workflow" in said.split(", ") if said else None
+        return _may_change_ci(self._call("GET", self._at)[0])
 
     # ---- what main requires -----------------------------------------------------------------------------------------
 

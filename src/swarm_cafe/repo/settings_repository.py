@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from swarm_cafe.connectors.merge_requests import Blocked, SignInRefused, Unreachable
+from swarm_cafe.connectors.merge_requests import Blocked, SignInRefused, Unreachable, for_the_website
 from swarm_cafe.home import remove_folder, write_whole
 from swarm_cafe.repo.central import Access, Central, in_one_line
 from swarm_cafe.repo.git import Git, GitFailed, Person
@@ -101,6 +101,27 @@ class SettingsRepository:
             if files != before:
                 self.put(part, files, what)
 
+    def write(self, name: str, how: Callable[[bytes | None], bytes], what: str) -> None:
+        """This file gets what `how` makes of it, in a commit of its own. When that can't be made, the file stays as it
+        is. What was changed by hand is committed first, since that takes a while in which more can be changed."""
+        path = self._folder / name
+        with _CHANGING:
+            self._commit(BY_HAND)
+            before = path.read_bytes() if path.exists() else None
+            after = how(before)
+            if after == before:
+                return
+            mode = 0o644 if before is None else path.stat().st_mode & 0o777
+            write_whole(path, after, mode)
+            try:
+                self._commit(what)
+            except GitFailed:
+                if before is None:
+                    path.unlink()
+                else:
+                    write_whole(path, before, mode)
+                raise
+
     def put(self, part: str, files: Mapping[str, File], what: str) -> None:
         """This folder has exactly these files afterwards, in a commit of its own. What isn't committed has to be before
         that. After a crash, the next `commit` finishes it, so nobody takes a half of it for a change by hand."""
@@ -172,7 +193,7 @@ class SettingsRepository:
             self._remote.reach("push", "--quiet", "--", there, f"{now}:refs/heads/{MAIN}")
             self._git.run("update-ref", _PUSHED, now or "")
         except (Unreachable, SignInRefused) as error:
-            return f"The settings couldn't be pushed. {error}"
+            return f"The settings couldn't be pushed. {for_the_website(error)}"
         except GitFailed as failed:
             if _THEIRS.search(str(failed)):
                 how = f"`git pull --rebase {there} {MAIN}` in {self._folder} brings both together"

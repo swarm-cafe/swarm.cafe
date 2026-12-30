@@ -14,3 +14,4 @@ export const Short: Story = { args: { children: 'The button in the header is gre
 export const Scrolling: Story = {
   args: { children: Array.from({ length: 20 }, (_, i) => <p key={i}>Line {i + 1} of a long thread</p>) },
 }
+export const Wide: Story = { args: { title: 'Epic', of: '#18', wide: true, children: 'Customers buy a gift card in the shop.' } }

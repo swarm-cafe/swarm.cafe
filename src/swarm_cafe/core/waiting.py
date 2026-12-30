@@ -6,7 +6,7 @@ It only reads, so it works beside the swarm.
 import json
 import sqlite3
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
@@ -42,6 +42,7 @@ class Waiting:
     reason: str
     since: datetime
     not_before: datetime | None = None  # after a failed try: when the next one may start
+    facts: Facts | None = field(default=None, compare=False, repr=False)  # it was found in. None: a model is asked
 
 
 @dataclass(frozen=True)
@@ -141,8 +142,20 @@ def _question(row: sqlite3.Row, transitions: tuple[str, ...], *, review: bool = 
     return LlmQuestion(*there, datetime.fromisoformat(row["at"]), row["comment"], review)
 
 
-def waiting(con: sqlite3.Connection, machines: Mapping[Level, Machine], refused: Collection[int]) -> list[Waiting]:
-    """What each open ticket waits for that nobody is working on, in the order of the epics."""
+def can_wait_for_you(con: sqlite3.Connection) -> set[int]:
+    """Without a look at the facts of each: no other ticket is one that `waits_for_you`. Blocked ones are all there."""
+    query = """SELECT t.id FROM ticket t LEFT JOIN current_place p ON p.task = t.id
+      WHERE t.state = 'blocked' OR t.level = 'epic' AND t.state = 'backlog' OR p.kind = 'wait' AND t.state = 'ready'"""
+    return {ticket for (ticket,) in con.execute(query)}
+
+
+def waiting(
+    con: sqlite3.Connection,
+    machines: Mapping[Level, Machine],
+    refused: Collection[int],
+    among: Collection[int] | None = None,
+) -> list[Waiting]:
+    """What each open ticket waits for that nobody is working on, in the order of the epics. `among`: only of these."""
     found: list[Waiting] = []
     asked = {question.ticket: question for question in questions(con, machines, refused) if question.transitions}
     rows = con.execute(
@@ -153,6 +166,8 @@ def waiting(con: sqlite3.Connection, machines: Mapping[Level, Machine], refused:
           ORDER BY e.priority, e.id, t.id"""
     ).fetchall()
     for ticket, reason, at, until in rows:
+        if among is not None and ticket not in among:
+            continue
         not_before = None if until is None else datetime.fromisoformat(until)
         if ticket in asked:
             names = " and ".join(asked[ticket].transitions)
@@ -166,5 +181,5 @@ def waiting(con: sqlite3.Connection, machines: Mapping[Level, Machine], refused:
                 reason = choice.waits_for or reason
             elif ticket in facts.answered:
                 reason = choice.asked["answered"].reason
-        found.append(Waiting(ticket, role, reason, datetime.fromisoformat(at), not_before))
+        found.append(Waiting(ticket, role, reason, datetime.fromisoformat(at), not_before, facts))
     return found

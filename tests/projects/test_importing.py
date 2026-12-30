@@ -18,7 +18,7 @@ from swarm_cafe.home import write_whole
 from swarm_cafe.projects.adding import Asked, CanBeAdded, Network
 from swarm_cafe.projects.importing import Import, Imported, names_for, with_changes
 from swarm_cafe.projects.secrets import has_a_known_secret
-from swarm_cafe.projects.settings import with_value
+from swarm_cafe.projects.settings import with_value_at
 from swarm_cafe.repo.git import Git
 from swarm_cafe.runner.roles.importer import handed_in, raw
 from swarm_cafe.settings import Repository, Tools
@@ -312,7 +312,7 @@ def test_it_waits_for_an_account(tmp_path: Path):
     there = Together(tmp_path)
     with running(there):
         there.imports(project(there), script=tries())
-        there.until(lambda: "swarmcafe login scripted" in (there.shown("shop").why or ""))
+        there.until(lambda: "Settings, Accounts" in (there.shown("shop").why or ""))
         assert there.states() == {"shop": "importing"} and there.machine(None).begun == []
         there.sign_in()
         ready(there)
@@ -465,7 +465,8 @@ def test_requirements_that_come_while_it_is_imported_again(there: Together):
     there.until(lambda: "Velvet" in file.read_text())
     file.write_text(file.read_text().replace("- One (a.md)\n", "").replace("Two (b.md)", "Two, but not on Friday"))
     text = (settings / "project.yaml").read_text()
-    (settings / "project.yaml").write_text(with_value(with_value(text, "approval", "owner"), "branch_prefix", "mine/"))
+    text = with_value_at(with_value_at(text, ("approval",), "owner"), ("branch_prefix",), "mine/")
+    (settings / "project.yaml").write_text(text)
     there.let_go()
     there.until(lambda: len(there.shown("shop").repositories) == 2 and there.is_open("shop"))
     lines = ["- Three (c.md)", "- Velvet approves (the owner)", "- Four (d.md)", "- Two, but not on Friday"]
@@ -478,7 +479,7 @@ def test_a_prefix_that_you_choose_while_it_is_imported(there: Together):
     there.imports(project(there), script=f"{HOLD}\n{tries(branch_prefix='feature/')}")
     there.until_held()
     file = there.home.project("shop").settings / "project.yaml"
-    file.write_text(with_value(file.read_text(), "branch_prefix", "mine/"))
+    file.write_text(with_value_at(file.read_text(), ("branch_prefix",), "mine/"))
     there.let_go()
     ready(there)
     assert there["shop"].settings.branch_prefix == "mine/"
@@ -551,7 +552,7 @@ def test_repositories_that_you_change_while_it_is_imported_again(there: Together
     web, file = project(there, "web"), there.home.project("shop").settings / "project.yaml"
     its = yaml.safe_load(file.read_text())["repositories"]
     changed = [its[0] | {"merge": "commit"}, its[0] | {"name": "web", "address": web.address}]
-    file.write_text(with_value(file.read_text(), "repositories", changed))
+    file.write_text(with_value_at(file.read_text(), ("repositories",), changed))
     there.let_go()
     there.until(lambda: len(there.shown("shop").repositories) == 3 and there.is_open("shop"))
     found = yaml.safe_load(file.read_text())["repositories"]
@@ -594,7 +595,7 @@ def test_needs_that_you_change_while_it_is_imported_again(there: Together):
     there.until_held()
     file = there.home.project("shop").settings / "project.yaml"
     its = yaml.safe_load(file.read_text())["repositories"]
-    file.write_text(with_value(file.read_text(), "repositories", [its[0] | {"needs": []}]))
+    file.write_text(with_value_at(file.read_text(), ("repositories",), [its[0] | {"needs": []}]))
     there.let_go()
     there.until(lambda: len(there.shown("shop").repositories) == 2 and there.is_open("shop"))
     assert there["shop"].settings.needs == {"shop": ("api",), "api": ()}
@@ -638,6 +639,54 @@ def test_a_repository_is_added_later(there: Together):
     assert one.state(epic) == "done"
     other = one.epic(f"echo 1 > shop/two\n{HAND_IN}")
     there.until(lambda: one.state(other) == "done")
+
+
+def written(there: Together, address: str, needs: str = "[]") -> str:
+    """The repositories of a project as you could write them, with what has a default left out."""
+    text = f"""\
+repositories:
+  # the shop itself
+  - name: shop  # not the old one
+    address: {address}  # on this machine
+    # nothing yet
+    needs: {needs}
+# until here
+"""
+    file = there.home.project("shop").settings / "project.yaml"
+    own = yaml.safe_load(file.read_text())
+    others = yaml.safe_dump({key: value for key, value in own.items() if key not in ("repositories", "protected")})
+    file.write_text(f"protected: &none []  # none\n{text}{others}")
+    return file.read_text()
+
+
+@pytest.mark.rule("R9.3-5")
+def test_your_comments_stay_when_a_repository_is_added(there: Together):
+    """Only the new one is written, and all other lines stay as you wrote them."""
+    there.imports(project(there), script=f"{tries()}\nnext run\n{tries(needs=BOTH)}")
+    ready(there)
+    before = written(there, there.projects["shop"].address)
+    api = project(there, "api")
+    there.extends("shop", api)
+    there.until(lambda: len(there.shown("shop").repositories) == 2 and there.is_open("shop"))
+    new = f"  - name: api\n    address: {api.address}\n    branch: main\n    merge: rebase\n    needs: []\n"
+    after = (there.home.project("shop").settings / "project.yaml").read_text()
+    assert after == before.replace("# until here\n", f"{new}# until here\n")
+
+
+def test_repositories_that_are_written_in_a_way_that_cannot_be_changed(there: Together):
+    """Nothing in the file changes, you're told what to do, and after that it goes on."""
+    there.imports(project(there), script=f"{tries()}\nnext run\n{tries(needs=BOTH)}")
+    ready(there)
+    address = there.projects["shop"].address
+    before = written(there, address, needs="*none")
+    there.extends("shop", project(there, "api"))
+    there.until(lambda: any("Answer here" in text for text in there.told()))
+    said = there.told()[-1]
+    assert "`repositories` in project.yaml" in said and "without & and *" in said and "works on as before" in said
+    assert (there.home.project("shop").settings / "project.yaml").read_text() == before
+    written(there, address)
+    there.asks("I've changed it", there.thread_of("import_failed shop"))
+    there.until(lambda: len(there.shown("shop").repositories) == 2 and there.is_open("shop"))
 
 
 def test_one_that_is_added_later_and_cannot_be_imported(there: Together):

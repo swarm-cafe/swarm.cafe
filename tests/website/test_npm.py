@@ -23,7 +23,7 @@ class Commands:
         time.sleep(self.seconds)
         if self.code == 0 and command[:2] == ["npm", "ci"]:
             (folder / "node_modules").mkdir(exist_ok=True)
-        if self.code == 0 and ("storybook" in command or "page" in command):
+        if self.code == 0 and {"storybook", "page", "site"} & {*command}:
             Path(command[-1]).mkdir(parents=True, exist_ok=True)
         return self.code
 
@@ -47,6 +47,7 @@ def web(tmp_path: Path) -> Path:
     (folder / ".storybook").mkdir()
     (folder / "package-lock.json").write_text("{}")
     (folder / "index.html").write_text("<!doctype html>")
+    (folder / "review.html").write_text("<!doctype html>")
     (folder / "src/theme.css").write_text(":root {}")
     (folder / ".storybook/preview.tsx").write_text("export default {}")
     return folder
@@ -108,7 +109,9 @@ type Build = Callable[[Path, Path], Path]
         (npm.storybook, "storybook", "src/theme.css"),
         (npm.storybook, "storybook", ".storybook/preview.tsx"),
         (npm.page, "page", "src/theme.css"),
-        (npm.page, "page", "index.html"),
+        (npm.page, "page", "review.html"),
+        (npm.site, "site", "src/theme.css"),
+        (npm.site, "site", "index.html"),
     ],
 )
 def test_it_is_only_built_again_when_something_it_reads_changed(
@@ -123,14 +126,24 @@ def test_it_is_only_built_again_when_something_it_reads_changed(
     assert commands.count(script) == 2
 
 
-def test_the_page_is_not_built_again_for_a_change_of_storybook_alone(commands: Commands, web: Path, tmp_path: Path):
-    npm.page(web, tmp_path / "page")
-    (web / ".storybook/preview.tsx").write_text("changed")
-    npm.page(web, tmp_path / "page")
-    assert commands.count("page") == 1
+@pytest.mark.parametrize(
+    ("build", "script", "other"),
+    [
+        (npm.page, "page", ".storybook/preview.tsx"),
+        (npm.page, "page", "index.html"),
+        (npm.site, "site", "review.html"),
+    ],
+)
+def test_a_page_is_not_built_again_for_a_change_of_another_one(
+    commands: Commands, web: Path, tmp_path: Path, build: Build, script: str, other: str
+):
+    build(web, tmp_path / "built")
+    (web / other).write_text("changed")
+    build(web, tmp_path / "built")
+    assert commands.count(script) == 1
 
 
-@pytest.mark.parametrize(("build", "script"), [(npm.storybook, "storybook"), (npm.page, "page")])
+@pytest.mark.parametrize(("build", "script"), [(npm.storybook, "storybook"), (npm.page, "page"), (npm.site, "site")])
 def test_a_failed_build_is_tried_again(commands: Commands, web: Path, tmp_path: Path, build: Build, script: str):
     npm.install(web)
     commands.code = 1
@@ -140,6 +153,6 @@ def test_a_failed_build_is_tried_again(commands: Commands, web: Path, tmp_path: 
     assert commands.count(script) == 2
 
 
-@pytest.mark.parametrize("pattern", sorted({*npm.STORYBOOK_READS, *npm.PAGE_READS}))
+@pytest.mark.parametrize("pattern", sorted({*npm.STORYBOOK_READS, *npm.PAGE_READS, *npm.SITE_READS}))
 def test_every_file_a_build_reads_is_there(pattern: str):
     assert list(npm.WEB.glob(pattern))

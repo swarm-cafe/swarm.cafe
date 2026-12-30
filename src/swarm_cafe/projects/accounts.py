@@ -9,6 +9,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
+from swarm_cafe.connectors.merge_requests import ACCOUNTS, SIGN_IN_THERE
 from swarm_cafe.core.shown import as_time
 from swarm_cafe.home import Damaged, Home
 from swarm_cafe.projects.store import AccountRefused, SharedStore
@@ -140,7 +141,7 @@ class Accounts:
             return
         if provider in there or self._shared is not None and not there.keys() - {"github"}:
             return  # when there is none at all, whoever answers in `#help` says that
-        how = f"Sign in with {_login(provider, self._home.option)}. Then it goes on by itself"
+        how = f"{SIGN_IN_THERE}. Then it goes on by itself"
         text = f"No account is connected for {provider}, and there is work that waits for it. {how}."
         self._tell(f"no account for {provider} since {self._home.sign_ins_saved()}", text)
 
@@ -155,7 +156,10 @@ class Accounts:
         try:
             self._home.sign_ins()
         except Damaged as damaged:
-            self._tell(f"damaged sign-ins {self._home.sign_ins_saved()}", f"{damaged}. Nobody can work until then.")
+            self._tell(
+                f"damaged sign-ins {self._home.sign_ins_saved()}",
+                f"{damaged.on_the_website}. Nobody can work until then.",
+            )
 
     def _is_usable(self, one: AccountRefused) -> None:
         with self._lock:
@@ -198,7 +202,7 @@ class Accounts:
         for provider, one in there.items():
             if not one.told:
                 key = f"account {provider} {one.reason} since {one.since.isoformat()}"
-                self._tell(key, cannot_be_used(one, self._home.option, now))
+                self._tell(key, cannot_be_used(one, now))
                 one = there[provider] = replace(one, told=True)
                 with self._lock:
                     if (its := self._refused.get(provider)) is not None and its.since == one.since:
@@ -224,21 +228,24 @@ def how_it_is(one: AccountRefused, now: datetime) -> str:
     return f"used up since {as_time(one.since, now)}{until}"
 
 
-def cannot_be_used(one: AccountRefused, option: str, now: datetime) -> str:
+def cannot_be_used(one: AccountRefused, now: datetime) -> str:
     """What you have to know about it, and what you can do."""
-    login, halted = _login(one.provider, option), "Everybody who works with it is halted, in all projects"
+    halted = "Everybody who works with it is halted, in all projects"
     if one.reason == "sign_in":
         what = f"The sign-in for {one.provider} is refused since {as_time(one.since, now)}. {halted}"
-        return f"{what}. Sign in again with {login}. Then everything goes on where it was."
+        return f"{what}. Sign in again under {ACCOUNTS}. Then everything goes on where it was."
     end = "Nobody knows when its limit resets"
     if one.until is not None:
         end = f"It goes on by itself when the limit resets, at {as_time(one.until, now)}"
-    how = f"To go on sooner, load it up, which is noticed within 15 minutes, or sign in with another one: {login}"
+    how = (
+        f"To go on sooner, load it up, which is noticed within 15 minutes, or sign in with another one under {ACCOUNTS}"
+    )
     return f"The account for {one.provider} is used up since {as_time(one.since, now)}. {halted}. {end}. {how}."
 
 
-def _login(provider: str, option: str) -> str:
-    return f"`swarmcafe login {provider}{option}`"
+def is_about(one: AccountRefused, secret: str) -> bool:
+    """Whether this sign-in is the one that was refused."""
+    return one.sign_in == _name(secret)
 
 
 def _name(secret: str) -> str:
@@ -270,16 +277,14 @@ class OneAccount:
     def now(self) -> Account | str:
         """Or why it can't work now, and what you can do."""
         name = self._provider.name
-        login = _login(name, self._home.option)
         try:
             secret = self._home.sign_in(name)
         except Damaged as damaged:
-            return str(damaged)
+            return damaged.on_the_website
         if secret is None:
-            where = "in a terminal of the machine that the swarm runs on"
-            return f"no account is connected for {name}. Run {login} {where}"
+            return f"no account is connected for {name}. {SIGN_IN_THERE}"
         if (how := self.accounts.troubles().get(name)) is None:
             return Account(self._provider, self._model, secret)
         if self.accounts.is_refused(name):
-            return f"{name} doesn't accept the sign-in any more. Sign in again with {login}"
-        return f"the account for {name} is {how}. If you don't want to wait, sign in with another one: {login}"
+            return f"{name} doesn't accept the sign-in any more. Sign in again under {ACCOUNTS}"
+        return f"the account for {name} is {how}. If you don't want to wait, sign in with another one under {ACCOUNTS}"

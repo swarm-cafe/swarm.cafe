@@ -157,8 +157,9 @@ The model assumes that each transition decides correctly. That is what the tests
 
 ## 8. On the website
 
-The website draws each machine from its definition, marks where a ticket is and which way it came, and shows the
-definition of a state or transition when you click it.
+The website draws each machine from its definition, marks where a ticket is and which way it came, and explains
+a state and its transitions when you select it. The explanations are in `src/swarm_cafe/workflow/meanings.toml`, one for each state and
+transition. `check` fails when one is missing, or says something else than the [ticket workflow](../implementation/workflow.md).
 
 ## 9. What it's built with
 
@@ -166,4 +167,5 @@ definition of a state or transition when you click it.
   default.
 - **TLA+ and TLC** for the assumptions. TLC needs Java, but only for `check --full` and `verify`.
 - **SQLite** in the process that already runs.
-- **React Flow** with an automatic layout for the website.
+- **Our own drawing** for the website, with the places of the states given by hand. A library with an automatic layout moves everything
+  when one state is added.

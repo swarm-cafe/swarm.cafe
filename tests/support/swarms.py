@@ -1,7 +1,7 @@
 """A whole swarm on a project of a test, with scripted agents: only the containers can be a stand-in.
 
 What each role does is in the text of its ticket (scripted_agent.py), and without that it says yes. What the models
-decide is in what you say (`says`), and without that it's yes too. You talk to the swarm as `swarmcafe chat` does.
+decide is in what you say (`says`), and without that it's yes too. You talk to the swarm as the website does.
 
 `written`, `agreed` and `epic` are shortcuts: they give the core what you, the product manager and a model would have
 said until then, and `epic` its plan too, so none of them is asked. A test that is about that part begins with `you`.
@@ -91,7 +91,7 @@ class Scripted:
         self.cheapest = Model(name, "one", "low")
         self._agent = folder / "scripted_agent.py"
 
-    def login(self, show: Callable[[str], None], ask: Callable[[str], str]) -> str:
+    def login(self, show: Callable[[str], None], ask: Callable[[str], str], stop: threading.Event) -> str:
         show(f"Somebody agrees that {self.name} is used")
         return "agreed"
 
@@ -125,6 +125,9 @@ def _gh(command: list[str]) -> str:
     """The owner's own account, as `gh` has it."""
     assert command[:3] == ["gh", "auth", "token"]
     return "a-token"
+
+
+PAGES = "http://localhost:4747/p/shop"  # where the website has those of the project
 
 
 class _Swarm(Swarm):
@@ -177,7 +180,7 @@ class SwarmUnderTest:
             "stop_waiting": self.stop_waiting,
             "thinker": self.thinker,
         }
-        self.swarm = _Swarm(*given, self.says.append, **shares, github=github, pauses=SHORT)
+        self.swarm = _Swarm(*given, self.says.append, **shares, github=github, pauses=SHORT, pages=PAGES)
         self.swarm.at = lambda point: self.at(point)
         self.swarm.recover()
 
@@ -329,7 +332,7 @@ class SwarmUnderTest:
         self._hand(i.Reorder, epics=epics)
 
     def you(self, where: str, text: str) -> None:
-        """In the chat, as `swarmcafe chat write` does: `#general`, `#12` for ticket 12, or `42` for that thread."""
+        """In the chat, as the website does: `#general`, `#12` for ticket 12, or `42` for that thread."""
         given = Post(uuid.uuid4().hex, HUMAN, self._place(where), text)
         letters.put(self.home.chat, letters.packed(given), given.id)
 

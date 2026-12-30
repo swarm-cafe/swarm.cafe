@@ -21,7 +21,8 @@ class Backup:
         """`tell`: you're told each key once."""
         self._home = home
         self._looks = looks
-        self._named: str | None = None  # another remote, once nothing is pushed to the one before
+        self._named = False  # there is another remote, once nothing is pushed to the one before
+        self._address = address
         self._point_to(address)
         self._branch = home.settings / ".git" / "refs" / "heads" / MAIN
         self._tell = tell
@@ -35,10 +36,9 @@ class Backup:
         self._settings = SettingsRepository(self._home.settings, address, access, _person(self._home, self._looks))
         self._wanted = address is not None
 
-    def name(self, address: str) -> None:
-        """You've named this remote, and it's in the settings already. `look` pushes there."""
-        self._commit("The settings are backed up")
-        self._named = address
+    def name(self, address: str | None) -> None:
+        """You've named this remote, and it's in the settings already. `look` pushes there. None: you want no backup."""
+        self._address, self._named = address, True
 
     def begin(self) -> None:
         """What was changed while no swarm ran, also when it's wrong: what was there before is in the history."""
@@ -61,9 +61,9 @@ class Backup:
             if self._pushing.is_alive():
                 return
             self._say_how_it_went(self._pushing)
-        if self._named is not None:
-            self._point_to(self._named)
-            self._named = None
+        if self._named:
+            self._point_to(self._address)
+            self._named = False
             self._push()
         elif _seen(self._branch) != self._seen:
             self._push()

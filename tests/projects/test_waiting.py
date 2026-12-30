@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 
 from swarm_cafe.repo.git import Git
+from swarm_cafe.website.pages.accounts import accounts_shown
+from swarm_cafe.website.pages.read import Read
 from tests.support.fake_github import FakeGitHub
 from tests.support.projects import Together, running
 from tests.support.swarms import HAND_IN, SECRET
@@ -89,7 +91,7 @@ def test_projects_that_have_their_code_start_without_a_sign_in(on_github: OnGitH
         there.tick()
         there.tick()
         (told,) = there.told()
-        assert told.startswith("The sign-in for GitHub doesn't work") and "swarmcafe login github`" in told
+        assert told.startswith("The sign-in for GitHub doesn't work") and "Sign in under Settings, Accounts" in told
         there.restart()
         there.tick()
         assert there.states() == OPEN and there.told() == [told]
@@ -99,6 +101,30 @@ def test_projects_that_have_their_code_start_without_a_sign_in(on_github: OnGitH
             there[name].epic(f"echo 1 > one\n{HAND_IN}")  # it begins with the newest main
         there.until(lambda: len(there.told()) == 2)
         assert there.told() == [told, WORKS]
+
+
+def test_github_refuses_the_new_sign_in_too(on_github: OnGitHub):
+    """It's the same outage, which you know from `#help`. The accounts say so again once the new one was tried."""
+    on_github.is_refused()
+
+    def wrong() -> str | None:
+        with Read(there.home, there.clock(), in_use=there.outer.in_use) as read:
+            return accounts_shown(read).github_wrong
+
+    with running(on_github.there) as there:
+        there.tick()
+        there.until(lambda: not there.works)
+        (told,) = there.told()
+        assert wrong() is not None
+        there.clock.ahead += timedelta(minutes=1)
+        there.home.save_sign_in("github", json.dumps({"way": "account", "since": there.clock().isoformat()}))
+        assert wrong() is None  # nobody has tried it yet
+        there.clock.ahead += timedelta(minutes=6)
+        there.until(lambda: wrong() is not None)
+        assert "Sign in again" in (wrong() or "") and there.told() == [told]
+        on_github.sign_in(on_github.github.token)
+        there.until(lambda: there.states() == OPEN and len(there.told()) == 2)
+        assert there.told() == [told, WORKS] and wrong() is None
 
 
 def test_a_damaged_file_with_the_sign_ins_is_told_once(on_github: OnGitHub):
@@ -159,7 +185,7 @@ def test_an_account_without_the_right_for_workflows(on_github: OnGitHub):
             on_github.may("repo")
         there.tick()
         (told,) = there.told()
-        assert there.states() == OUT and "gh auth refresh --scopes workflow" in told
+        assert there.states() == OUT and "Sign in under Settings, Accounts" in told and "gh auth" not in told
         on_github.may("repo, workflow")
         there.clock.ahead += timedelta(minutes=6)
         there.until(lambda: there.states() == OPEN and len(there.told()) == 2)

@@ -1,0 +1,45 @@
+.adding { flex: 1; min-height: 0; overflow: auto; font-size: 14px; }
+.adding .middle { width: 700px; max-width: 100%; margin: 0 auto; padding: 48px 20px 60px; }
+.adding h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.adding .about { margin-top: 6px; color: var(--muted); overflow-wrap: anywhere; }
+.adding h2 { margin: 28px 0 10px; font-size: 14px; font-weight: 600; }
+.adding .lines { margin: 0; padding: 0; border: 1px solid var(--card-border); border-radius: 10px; background: var(--card-bg); list-style: none; }
+.adding .lines > * + * { border-top: 1px solid var(--card-border); }
+.adding .given { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 11px 16px; }
+.adding .given > .icon { color: var(--muted); }
+.adding .given .select { max-width: 45%; }
+.adding input { flex: 1; min-width: 0; height: 30px; padding: 0; border: 0; outline: 0; background: none; color: var(--fg); font: inherit; }
+.adding input::placeholder { color: var(--muted); opacity: 1; }
+.adding .lines > div:has(input:focus-visible) { box-shadow: inset 0 0 0 1px var(--link); border-radius: 9px; }
+.adding .looking { flex: none; color: var(--muted); font-size: 13px; }
+.adding .leave { flex: none; width: 26px; height: 26px; padding: 0; border-radius: 6px; color: var(--muted); }
+.adding .leave:hover:enabled { background: var(--card-chosen); color: var(--fg); }
+.adding .refused { padding: 0 16px 12px 48px; color: var(--hl-del); font-size: 13px; overflow-wrap: anywhere; }
+.adding .refused.alone { padding: 8px 2px 0; }
+.adding .another { display: flex; align-items: center; gap: 7px; margin-top: 10px; padding: 4px 2px; color: var(--muted); }
+.adding .another:hover:enabled { color: var(--fg); }
+.adding .another .icon { width: 16px; height: 16px; }
+.adding .last { display: flex; align-items: center; justify-content: flex-end; gap: 14px; margin-top: 24px; color: var(--muted); }
+
+.importing-head { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin-bottom: 20px; }
+.importing-head span { flex: none; color: var(--muted); }
+.step { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 11px 16px; }
+.step .sign { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--card-border-hover); border-radius: 50%; font-size: 13px; font-weight: 700; line-height: 1; }
+.step.done .sign { border: 0; background: var(--working); color: var(--st-sign); }
+.step.done .sign .icon { width: 12px; height: 12px; stroke-width: 3; }
+.step.now .sign { border-top-color: var(--waits); animation: turns 1s linear infinite; }
+.step.failed .sign { border-color: var(--waits); color: var(--waits); }
+.step.later .what { color: var(--muted); }
+.step .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.step .what b { font-weight: 500; }
+.step .what small { display: block; margin-top: 1px; color: var(--muted); font-size: 13px; }
+.step a, .adding .open { flex: none; padding: 4px 10px; border: 1px solid var(--card-border-hover); border-radius: 7px; background: var(--card-chosen); color: var(--fg); font-size: 13px; text-decoration: none; }
+.step a:hover, .adding .open:hover { background: var(--menu-hover); }
+.adding .open { display: inline-block; margin-top: 20px; }
+.adding .why-not { margin-top: 20px; }
+.adding .asks { overflow: hidden; margin-bottom: 14px; border: 1px solid var(--card-border); border-radius: 10px; }
+.adding .asks + .message-box { margin: 0; }
+.adding .leaves { margin-top: 14px; color: var(--muted); }
+.adding .leaves a { color: var(--link); text-decoration: none; }
+.adding .leaves a:hover { text-decoration: underline; }
+@keyframes turns { to { transform: rotate(360deg); } }

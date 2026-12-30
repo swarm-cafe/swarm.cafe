@@ -8,7 +8,6 @@ import argparse
 import fcntl
 import getpass
 import json
-import mimetypes
 import os
 import re
 import signal
@@ -17,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import IO, Any, cast, override
@@ -26,14 +26,13 @@ from checks import stamp
 from reviews import rounds
 from reviews.changes import Pair, ReviewFailed
 from reviews.rounds import Answer, runs
+from swarm_cafe.website.server import file_of, refused
 from website import npm
 
 PORT = 8765
 PAGE = npm.PAGE  # the built page
 LARGEST = 1_000_000  # bytes of a request
 PICTURE = re.compile(r"/pictures/([0-9a-f]{64}\.png)")
-# what the machine says about them can be wrong
-TYPES = {".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json"}
 
 
 class Server(ThreadingHTTPServer):
@@ -62,9 +61,9 @@ class Handler(BaseHTTPRequestHandler):
         elif picture:
             self._file(self._server.folder / "pictures", picture[1])
         elif path.startswith("/storybook/"):
-            self._file(self._server.storybook, path.removeprefix("/storybook/"))
+            self._file(self._server.storybook, path.removeprefix("/storybook/") or "index.html")
         else:
-            self._file(self._server.page, path.removeprefix("/"))
+            self._file(self._server.page, path.removeprefix("/") or "review.html")
 
     def do_PUT(self) -> None:
         body = self._body()
@@ -95,14 +94,7 @@ class Handler(BaseHTTPRequestHandler):
                 threading.Thread(target=self._server.shutdown).start()
 
     def _refused(self) -> bool:
-        """Other websites can send requests here too, and can have their name lead to this machine."""
-        own = {f"{name}:{self._server.server_port}" for name in ("localhost", "127.0.0.1")}
-        origin = self.headers.get("Origin")
-        # browsers leave out the origin when a website only loads something, like a picture or a frame, but say this
-        opened = [self.headers.get(f"Sec-Fetch-{name}") for name in ("Mode", "Dest")] == ["navigate", "document"]
-        foreign = self.headers.get("Sec-Fetch-Site") == "cross-site" and not opened  # a link may lead here
-        known = origin is None or origin in {f"http://{host}" for host in own}
-        if self.headers.get("Host") in own and known and not foreign:
+        if not refused(cast(Mapping[str, str], self.headers), self._server.server_port):
             return False
         self._json(403, {"error": "This is only for the review page itself"})
         return True
@@ -116,22 +108,17 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(int(length))
 
     def _file(self, folder: Path, name: str) -> None:
-        try:
-            file = (folder / (name or "index.html")).resolve()
-            content = file.read_bytes() if file.is_relative_to(folder.resolve()) else None
-        except OSError, ValueError:  # ValueError: a name that no file can have
-            content = None
-        if content is None:
+        found = file_of(folder, name)
+        if found is None:
             return self._json(404, {"error": "There is nothing here"})
-        kind = TYPES.get(Path(name).suffix) or mimetypes.guess_type(name or "index.html")[0]
-        self._send(200, content, kind or "application/octet-stream")
+        self._send(200, *found)
 
     def _json(self, status: int, content: Any) -> None:
         self._send(status, json.dumps(content, ensure_ascii=False).encode(), "application/json")
 
     def _send(self, status: int, content: bytes, kind: str) -> None:
         self.send_response(status)
-        self.send_header("Content-Type", f"{kind}; charset=utf-8" if kind.startswith("text/") else kind)
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")

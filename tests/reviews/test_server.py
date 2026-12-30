@@ -56,9 +56,9 @@ def judged(repository: Repository) -> Repository:
 @pytest.fixture
 def folders(tmp_path: Path) -> tuple[Path, Path]:
     page, storybook = tmp_path / "page", tmp_path / "storybook"
-    for folder, title in ((page, "the page"), (storybook, "the Storybook")):
+    for folder, first, title in ((page, "review.html", "the page"), (storybook, "index.html", "the Storybook")):
         folder.mkdir()
-        (folder / "index.html").write_text(title)
+        (folder / first).write_text(title)
         (folder / "app.js").write_text("1")
     (tmp_path / "secret.txt").write_text("secret")
     (page / "link.txt").symlink_to(tmp_path / "secret.txt")

@@ -60,3 +60,18 @@ def test_nix_is_only_asked_when_the_pin_or_a_file_changed(monkeypatch: pytest.Mo
     (tmp_path / "store/two-0").rmdir()  # as after Nix has cleaned up
     browser.ready()
     assert asked == ["one", "two", "two"]
+
+
+def test_each_file_with_tests_of_a_whole_swarm_keeps_its_own_pictures(monkeypatch: pytest.MonkeyPatch, cache: Path):
+    chosen = browser.Browser(Path("/nix/store/a/bin/chromium"), Path("/fonts.conf"))
+    ran: list[tuple[object, ...]] = []
+
+    def run(*command: str, settings: dict[str, str]) -> int:
+        ran.append((*command, settings))
+        return 1
+
+    monkeypatch.setattr(browser, "ready", lambda: chosen)
+    monkeypatch.setattr(npm, "run", run)
+    assert browser.whole("epic.spec.ts") == 1
+    settings = {"CHROMIUM": "/nix/store/a/bin/chromium", "FONTCONFIG_FILE": "/fonts.conf"}
+    assert ran == [("whole", "epic.spec.ts", "--output", str(cache / "whole/epic"), settings)]

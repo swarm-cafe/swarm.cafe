@@ -1,0 +1,56 @@
+import type { Locator, Page } from '@playwright/test'
+import { box, decides, expect, paste, staysLoaded, swarm, test, write } from './swarm'
+
+const card = (board: Page, state: string, ticket: number): Locator => board.getByRole('region', { name: state, exact: true }).locator(`[data-card="${ticket}"]`)
+
+test('a whole epic is followed on the board, in the ticket and in the workflow', async ({ context, page: epics }) => {
+  await epics.goto('/p/shop/channels/product')
+  await write(epics, 'Message #product', 'Carts for everybody')
+  // with the run, that's as many as can be seen at once: a browser only allows six lasting connections, and writing needs one
+  const [tasks, ticket, workflow] = [await context.newPage(), await context.newPage(), await context.newPage()]
+  await epics.goto('/p/shop/board/epics')
+  await expect(card(epics, 'Backlog', 1)).toContainText('Waits for your yes')
+  await tasks.goto('/p/shop/board/tasks')
+  await expect(tasks.getByText('There are no tasks yet')).toBeVisible()
+  await ticket.goto('/p/shop/tickets/1')
+  await expect(ticket).toHaveURL('/p/shop/board/epics/1')
+  const beside = ticket.getByRole('complementary', { name: 'Epic #1' })
+  await expect(beside.getByRole('heading', { name: 'Carts for everybody' })).toBeVisible()
+  await workflow.goto('/p/shop/workflow/epic?ticket=1')
+  const here = (state: string) => expect(workflow.getByRole('button', { name: `${state}, #1 is here` })).toBeVisible()
+  await here('Backlog')
+  const stay = await Promise.all([epics, tasks, ticket, workflow].map(staysLoaded))
+
+  await write(ticket, 'Leave a comment…', 'Yes')
+  await swarm('held', { name: 'build' })
+  await expect(card(epics, 'In Progress', 1)).toContainText('0 of 1')
+  await expect(card(epics, 'Backlog', 1)).toHaveCount(0)
+  await expect(card(tasks, 'In Progress', 3).getByTitle('Ada')).toBeVisible()
+  await expect(beside.locator('.pill').first()).toHaveText('In Progress')
+  await expect(beside.getByRole('region', { name: 'Stories' })).toContainText('0 of 1')
+  await here('In Progress')
+  await expect(workflow.locator('[data-arrow="backlog ready"]')).toHaveClass(/way/)
+
+  const run = await context.newPage()
+  await run.goto('/p/shop/employees/Ada')
+  await run.getByRole('link', { name: /Watch/ }).click()
+  await expect(run.getByText(/^Live/)).toBeVisible()
+  stay.push(await staysLoaded(run))
+  await swarm('go', { name: 'build' })
+  await expect(run.getByText('It was held')).toBeVisible()
+  await expect(run.getByText(/^Live/)).toHaveCount(0)
+
+  await expect(card(tasks, 'Done', 3)).toBeVisible()
+  await expect(card(epics, 'Blocked', 1)).toContainText('Waits for your approval')
+  await expect(card(epics, 'Blocked', 1)).toContainText('1 of 1')
+  await expect(beside.getByText('Waits for your approval', { exact: true })).toBeVisible()
+  await expect(beside.getByRole('region', { name: 'Stories' })).toContainText('1 of 1')
+  await expect(beside.getByRole('region', { name: 'Reviews' })).toContainText('Quinn')
+  await here('Blocked')
+  await paste(ticket, 'Leave a comment…', `Yes, merge it${decides({ 'changes-wanted': false })}`)
+  await expect(card(epics, 'Done', 1)).toBeVisible()
+  await expect(beside.locator('.pill').first()).toHaveText('Done')
+  await here('Done')
+  await expect(box(ticket, 'Leave a comment…')).toBeVisible()
+  for (const stays of stay) await stays()
+})

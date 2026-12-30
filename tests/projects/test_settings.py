@@ -2,13 +2,16 @@
 
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 import yaml
 
 from swarm_cafe.home import Home
+from swarm_cafe.projects.changing import GROUPS, USUAL, FileName, InUse, WrongAt, changed, says, setting
+from swarm_cafe.projects.editing import CannotBeEdited
 from swarm_cafe.projects.settings import (
+    Way,
     project_text,
     read_project,
     read_shared,
@@ -16,11 +19,25 @@ from swarm_cafe.projects.settings import (
     repository_from,
     settings_of,
     usual_tools,
-    with_value,
+    with_value_at,
+    without,
     write_project,
 )
 from swarm_cafe.providers import REAL
-from swarm_cafe.settings import GATES_YAML, PROJECT, SHARED, Model, Person, Repository, Settings, Wrong
+from swarm_cafe.settings import (
+    EMPLOYEE,
+    GATES_YAML,
+    PROJECT,
+    REPOSITORY,
+    SHARED,
+    Model,
+    Person,
+    Repository,
+    Settings,
+    Wrong,
+    has_secret,
+)
+from swarm_cafe.website.data import SettingName
 from swarm_cafe.workflow.types import CI_AGENT, CODER, DEV_LEAD, PRODUCT_MANAGER, QA_LEAD
 from tests.support.settings import ONE, made
 
@@ -38,13 +55,298 @@ def project(*repositories: dict[str, Any], **others: object) -> str:
     return yaml.safe_dump({"repositories": list(repositories) or [ONE], **others})
 
 
-def test_one_setting_is_changed_and_nothing_else():
-    """Whatever you wrote beside it stays."""
-    text = "# Mine\nrepositories:\n- name: api\n  # the old one\n\n- name: web\n# Only these\nprotected: [a]\n"
-    changed = with_value(text, "repositories", [{"name": "shop"}])
-    assert changed == "# Mine\nrepositories:\n- name: shop\n# Only these\nprotected: [a]\n"
-    assert with_value(changed, "protected", ["b"]) == changed.replace(" [a]", "\n- b")
-    assert yaml.safe_load(with_value(changed, "approval", "owner")) == yaml.safe_load(changed) | {"approval": "owner"}
+# ---- one setting is changed -----------------------------------------------------------------------------------------
+
+BOTH = f"""\
+repositories:
+- name: web  # the shop
+  address: {WEB["address"]}
+  branch: main
+  merge: rebase
+  needs: []  # nothing
+- name: api
+  address: {API["address"]}  # on our own server
+"""
+FILES: dict[FileName, str] = {
+    "shared": SHARED,
+    "project": PROJECT.replace("repositories: []                 #", f"{BOTH}#"),
+    "gates": GATES_YAML,
+}
+CHANGES: dict[str, tuple[Way, Any]] = {
+    **{f"limits.{name}": (("limits", name), 77) for name in USUAL["shared"]["limits"]},
+    "slots.check": (("slots", "check"), 3),
+    "slots.verify": (("slots", "verify"), 3),
+    "assistant": (("assistant", "model"), "opus low"),
+    "importer": (("importer", "model"), "opus low"),
+    "backup": (("backup",), "git@example.com:you/settings"),
+    "port": (("port",), 4848),
+    "repositories[].name": (("repositories", 1, "name"), "server"),
+    "repositories[].address": (("repositories", 1, "address"), "git@example.com:acme/server"),
+    "repositories[].branch": (("repositories", 0, "branch"), "trunk"),
+    "repositories[].merge": (("repositories", 0, "merge"), "commit"),
+    "repositories[].needs": (("repositories", 0, "needs"), ["api"]),
+    "author": (("author",), {"name": "Jörg: #1", "address": "joerg@example.com"}),
+    "branch_prefix": (("branch_prefix",), "ai/"),
+    "protected": (("protected",), ["web/docs/**", "api/*.md"]),
+    "approval": (("approval",), "owner"),
+    "where": (("where",), "project"),
+    "transitions": (("transitions",), "opus low"),
+    "default_provider": (("default_provider",), "other"),
+    "providers": (("providers", "claude", "difficulties", "medium"), "opus max"),
+    "employees[].name": (("employees", 2, "name"), "Jürgen"),
+    "employees[].role": (("employees", 2, "role"), "qa_lead"),
+    "employees[].difficulty": (("employees", 2, "difficulty"), "high"),
+    "employees[].provider": (("employees", 2, "provider"), "claude"),
+    "employees[].model": (("employees", 2, "model"), "opus high"),
+    "employees[].personality": (("employees", 0, "personality"), 'She says "no".\nOften: # yes'),
+    "channels": (("channels", "dev"), ["coder", "QA lead"]),
+    "check.silence_minutes": (("check", "silence_minutes"), 7),
+    "verify.silence_minutes": (("verify", "silence_minutes"), 7),
+    "tools.base": (("tools", "base"), "ubuntu:26.04"),
+    "tools.setup": (("tools", "setup"), ["apt-get install -y jq  # small", "echo 'a: b'"]),
+    "tools.caches": (("tools", "caches"), {"CARGO_HOME": "cargo", "/nix": "nix"}),
+}
+
+
+def file_of(path: Way) -> FileName:
+    return next(name for name, usual in USUAL.items() if path[0] in usual)
+
+
+def at(text: str, path: Way) -> Any:
+    there = yaml.safe_load(text)
+    for part in path:
+        there = there[part]
+    return there
+
+
+def comments(text: str) -> list[str]:
+    return re.findall(r"(?:^| )# .*", text, re.MULTILINE)
+
+
+@pytest.mark.rule("R10.12-1")
+def test_each_setting_has_a_name_on_the_website():
+    """Its pages need a field for each of these: web/src/settings/Settings.test.tsx."""
+    names = set[str]()
+    for usual in USUAL.values():
+        for name, one in usual.items():
+            its = {"repositories": REPOSITORY, "employees": EMPLOYEE}.get(name)
+            names |= (
+                {f"{name}[].{key}" for key in its}
+                if its
+                else {f"{name}.{key}" for key in one}
+                if (name in GROUPS)
+                else {name}
+            )
+    assert names == set(get_args(SettingName.__value__)) == set(CHANGES)
+
+
+@pytest.mark.parametrize("name", CHANGES)
+def test_a_changed_setting_leaves_everything_else_as_it_is(name: str):
+    path, value = CHANGES[name]
+    text = FILES[file_of(path)]
+    new = with_value_at(text, path, value)
+    assert at(new, path) == value and all(comment in new for comment in comments(text))
+    assert len([line for line in text.splitlines() if line not in new.splitlines()]) <= 1
+    if name not in ("employees[].name", "repositories[].name"):  # which others name too
+        assert new == changed(file_of(path), text, path, value)
+    assert with_value_at(new, path, value) == new
+    gone = without(new, path)
+    with pytest.raises(KeyError):
+        at(gone, path)
+    assert without(gone, path) == gone and not set(comments(gone)) - set(comments(text))
+
+
+@pytest.mark.parametrize("name", CHANGES)
+def test_a_setting_that_the_file_does_not_have(name: str):
+    path, value = CHANGES[name]
+    file = file_of(path)
+    if path[0] == "repositories":
+        text = f"# Mine\n{BOTH}".replace("  branch: main\n  merge: rebase\n  needs: []  # nothing\n", "")
+    else:
+        text = "# Mine\n"
+    new = changed(file, text, path, value)
+    there: Any = says(file, new)
+    for part in path:
+        there = there[part]
+    assert there == value and new.startswith(text.splitlines()[0])
+    usual = says(file, text)
+    assert usual is not None and set(says(file, new) or {}) == set(usual)
+    if name == "employees[].name":  # who is in a channel
+        usual["channels"]["dev"][1] = value
+    others = {key: one for key, one in usual.items() if key != path[0]}
+    assert {key: one for key, one in (says(file, new) or {}).items() if key != path[0]} == others
+
+
+@pytest.mark.parametrize(
+    ("text", "path", "value", "wanted"),
+    [
+        ("a: 'x'  # y\nb: 1\n", ("a",), "it's", "a: it's # y\nb: 1\n"),
+        ('a: "x"   # y\n', ("a",), "ä: #", "a: 'ä: #' # y\n"),
+        ("a: [x, 'y, z']  # w\n", ("a", 1), "ü, v", "a: [x, 'ü, v']  # w\n"),
+        ("a: [x, 'y, z']  # w\n", ("a",), ["x", "y, z", "new"], "a: [x, 'y, z', new]  # w\n"),
+        ("a: [\n  x,  # one\n  y,  # two\n]\n", ("a",), ["y"], "a: [\n  y,  # two\n]\n"),
+        ("a:\n  # why\n  - x  # one\n  - y  # two\n", ("a",), ["y"], "a:\n  # why\n  - y  # two\n"),
+        ("a:\n  # why\n  - x  # one\n\nb: 1\n", ("a",), [], "a: []\n  # why  # one\n\nb: 1\n"),
+        ("a:\n- x\n\n# about b\nb: 1\n", ("a", 1), "y", "a:\n- x\n- y\n\n# about b\nb: 1\n"),
+        ("a:   # none\nb: 1", ("a",), 2, "a: 2 # none\nb: 1"),
+        ("a: |\n  one\n  # two\n\nb: 1\n", ("a",), "x\ny", 'a: "x\\ny"\n\nb: 1\n'),
+        ("a: 1\r\n# b\r\n", ("c",), "d", "a: 1\r\nc: d\r\n# b\r\n"),
+        ("", ("a", "b"), 1, "a: {b: 1}\n"),
+        ("{}\n", ("a",), None, "{a: null}\n"),
+        ("a: null # x\n", ("a",), "https://example.com:80/x", "a: https://example.com:80/x # x\n"),
+        ("a: [x]\n", ("a", 1), "git://x, y", "a: [x, 'git://x, y']\n"),
+        ("a: 1\n", ("a",), "https://x #y", "a: 'https://x #y'\n"),
+        ("a: yes\n", ("a",), "yes", "a: 'yes'\n"),
+        ("a: 1\n", ("a",), True, "a: true\n"),
+    ],
+)
+def test_however_you_write_it(text: str, path: Way, value: object, wanted: str):
+    assert with_value_at(text, path, value) == wanted
+    assert at(wanted, path) == value
+
+
+def test_what_the_file_names_twice_is_not_guessed():
+    text = "a: &x [1]\nb: *x\nc: 1\n"
+    assert with_value_at(text, ("c",), 2) == text.replace("c: 1", "c: 2")
+    for path in (("a",), ("b",)):
+        with pytest.raises(CannotBeEdited):
+            with_value_at(text, path, [2])
+    with pytest.raises(WrongAt, match="Change it in the file"):
+        changed("project", "protected: &x []\nchannels: {dev: *x}\n", ("channels", "dev"), ["coder"])
+
+
+def test_a_model_in_place_of_a_difficulty():
+    """Both together would be wrong, so it's one change. What isn't named in it stays."""
+    given = {"difficulty": None, "provider": "claude", "model": "opus xhigh"}
+    there = yaml.safe_load(changed("project", PROJECT, ("employees", 0), given))["employees"]
+    assert there[0] == {
+        **{"name": "product manager", "role": "product_manager", "personality": ""},
+        **{"provider": "claude", "model": "opus xhigh"},
+    }
+    assert there[1:] == USUAL["project"]["employees"][1:]
+
+
+def test_somebody_who_leaves_and_somebody_who_comes():
+    text = changed("project", PROJECT, ("employees", 5), {"name": "Ada", "role": "coder", "difficulty": "high"})
+    assert "  - name: Ada\n    role: coder\n    difficulty: high\n\nchannels:" in text
+    assert changed("project", text, ("employees", 5), None) == PROJECT
+    for path in (("employees", 7), ("employees", -1), ("employees", "x"), ("colour",), ("approval", "x"), ()):
+        with pytest.raises(WrongAt, match="there is no such setting"):
+            changed("project", PROJECT, path, "x")
+
+
+def test_a_new_name_is_said_wherever_the_old_one_was(tmp_path: Path):
+    """Or nobody could get another name here: both together are right, and neither alone."""
+    there = yaml.safe_load(_set(tmp_path, PROJECT, ("employees", 1), {"name": "Lea"}))
+    assert there["employees"][1]["name"] == "Lea"
+    assert there["channels"] == {"product": ["product manager"], "dev": ["Lea", "coder", "QA lead", "CI agent"]}
+    ada = _set(tmp_path, PROJECT, ("employees", 5), {"name": "Ada", "role": "coder", "difficulty": "high"})
+    ada = _set(tmp_path, ada, ("channels", "dev"), ["Ada", "coder"])
+    assert at(_set(tmp_path, ada, ("employees", 5), None), ("channels", "dev")) == ["coder"]
+    text = project(WEB | {"needs": ["api"]}, API)
+    assert at(_set(tmp_path, text, ("repositories", 1, "name"), "server"), ("repositories", 0, "needs")) == ["server"]
+    assert at(_set(tmp_path, text, ("repositories", 1), None), ("repositories", 0)) == WEB | {"needs": []}
+
+
+def test_the_protected_files_of_a_repository_with_a_new_name(tmp_path: Path):
+    """They're still those of an adopted one. With one repository, they don't begin with its name."""
+    name: Way = ("repositories", 0, "name")
+    one = project(protected=["docs/**", "shop/x"])
+    there = yaml.safe_load(_set(tmp_path, one, name, "store", adopted=("shop",)))
+    assert (there["repositories"][0]["name"], there["protected"]) == ("store", ["docs/**", "shop/x"])
+    several = project(WEB, API, protected=["web/docs/**", "api/web/*.md", "web/a.md"])
+    there = yaml.safe_load(_set(tmp_path, several, name, "server", adopted=("web", "api")))
+    assert there["protected"] == ["server/docs/**", "api/web/*.md", "server/a.md"]
+    with pytest.raises(WrongAt, match="api is only imported"):
+        _set(tmp_path, project(WEB, API), ("protected",), ["api/x"], adopted=("web",))
+
+
+TOKEN = f"ghp_{'a1' * 18}"
+
+
+def _set(
+    tmp_path: Path, text: str, path: Way, value: object, file: FileName = "project", adopted: tuple[str, ...] = ()
+) -> str:
+    project = None if file == "shared" else "shop"
+    return setting(Home(tmp_path, "default"), project, file, path, value, REAL, adopted)(text)
+
+
+def test_not_said_yet_is_something_else_than_none(tmp_path: Path):
+    needs: Way = ("repositories", 0, "needs")
+    text = project(WEB, API)
+    none = _set(tmp_path, text, needs, [])
+    assert at(none, needs) == [] and "needs" not in at(_set(tmp_path, none, needs, None), needs[:2])
+
+
+def test_a_circle_is_said_where_the_reader_finds_it(tmp_path: Path):
+    text = project(WEB | {"needs": ["api"]}, API)
+    with pytest.raises(WrongAt, match="That is a circle") as circle:
+        _set(tmp_path, text, ("repositories", 1, "needs"), ["web"])
+    assert circle.value.field == "repositories[0].needs"
+    with pytest.raises(WrongAt, match="no other repository 'wbe'") as unknown:
+        _set(tmp_path, text, ("repositories", 1, "needs"), ["wbe"])
+    assert unknown.value.field == "repositories[1].needs"
+
+
+def test_several_mistakes_are_put_right_one_after_the_other(tmp_path: Path):
+    text = project(approval="boss", branch_prefix="..")
+    better = _set(tmp_path, text, ("approval",), "owner")
+    assert at(better, ("approval",)) == "owner"
+    for value in ("chief", "boss"):
+        with pytest.raises(WrongAt, match=f"there is no '{value}'") as still:
+            _set(tmp_path, text, ("approval",), value)
+        assert still.value.field == "approval"
+    assert made(**yaml.safe_load(_set(tmp_path, better, ("branch_prefix",), "ai/"))).approval == "owner"
+
+
+def test_what_no_setting_may_have(tmp_path: Path):
+    with pytest.raises(WrongAt, match="Then there would be no coder any more") as gone:
+        _set(tmp_path, project(), ("employees", 2), None)
+    assert gone.value.field == "employees[2]"
+    with pytest.raises(WrongAt, match="there is a password or a token in it"):
+        _set(tmp_path, GATES_YAML, ("tools", "setup"), [f"export TOKEN=ghp_{'a1' * 18}"], "gates")
+    with pytest.raises(Wrong, match="it can't be read"):
+        _set(tmp_path, "a: [", ("approval",), "owner")
+
+
+@pytest.mark.parametrize(
+    ("file", "path", "value", "field"),
+    [
+        ("project", ("channels", TOKEN), [], "channels"),
+        ("project", ("providers", "claude", "difficulties", TOKEN), "opus low", "providers.claude.difficulties"),
+        ("project", ("providers", TOKEN, "difficulties", "low"), "opus low", "providers"),
+        ("gates", ("tools", "caches", TOKEN), "npm", "tools.caches"),
+        ("project", (TOKEN,), None, ""),
+        ("project", ("providers", TOKEN, "difficulties", "low"), None, "providers"),
+    ],
+)
+def test_no_name_may_be_a_token(tmp_path: Path, file: FileName, path: Way, value: object, field: str):
+    """And what is said about it doesn't repeat it."""
+    with pytest.raises(WrongAt) as wrong:
+        _set(tmp_path, PROJECT if file == "project" else GATES_YAML, path, value, file)
+    assert wrong.value.field == field and TOKEN not in str(wrong.value)
+    assert value is None or "there is a password or a token in it" in str(wrong.value)
+
+
+def test_what_only_applies_from_the_next_start(tmp_path: Path):
+    home = Home(tmp_path, "default")
+    home.create()
+    write_project(home.project("shop"), PROJECT)
+    in_use = InUse(REAL)
+    in_use.reads(home, "shop")
+
+    def later(path: Way, value: object) -> list[str]:
+        there = says("project", changed("project", PROJECT, path, value))
+        assert there is not None
+        return in_use.later("shop", "project", there)
+
+    assert later(("approval",), "none") == []
+    assert later(("approval",), "owner") == ["approval"]
+    assert later(("employees", 1, "model"), "opus") == ["employees[1].model"]
+    assert later(("employees", 5), {"name": "Ada"}) == ["employees[5]"]
+    assert later(("employees", 4), None) == ["channels.dev", "employees"]
+    assert later(("channels", "new"), []) == ["channels.new"]
+    assert in_use.later("blog", "project", {}) == []  # nobody has read it
 
 
 @pytest.mark.rule("R8.1-2")
@@ -115,6 +417,11 @@ def test_a_password_in_an_address_is_hidden(address: str):
     with pytest.raises(Wrong) as found:
         read_shared(yaml.safe_dump({"backup": address}), REAL)
     assert "backup: there is a password in it" in str(found.value) and "secret" not in str(found.value)
+
+
+def test_a_password_without_a_scheme_is_one_too():
+    assert has_secret("me:s3cret@example.com/x")
+    assert not any(map(has_secret, ["git@example.com:acme/x", "example.com:acme/x", "example.com:a/b@c", "/srv/x"]))
 
 
 @pytest.mark.parametrize("address", ["/srv/shop", "file:///srv/shop", "./shop", "../shop.git"])

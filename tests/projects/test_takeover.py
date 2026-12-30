@@ -21,6 +21,7 @@ from swarm_cafe.projects.store import Refusal
 from swarm_cafe.projects.takeover import is_from_before, take_over
 from swarm_cafe.repo.git import Git
 from swarm_cafe.store.db import take_lock
+from swarm_cafe.website.pages import Read, page
 from tests.repo.conftest import Project
 from tests.support.commands import Commands, ctrl_c
 from tests.support.fake_github import FakeGitHub
@@ -225,9 +226,10 @@ def test_a_folder_waits_for_its_remote(in_a_folder: Together, tmp_path: Path):
         there.restart()
         assert len(there.told()) == 1
 
-        swarmcafe = Commands(there.root / "home")
-        assert "An epic (in progress), 1 of 2 tasks merged" in swarmcafe("tickets").out
-        assert "Hello all" in swarmcafe("chat", "--project", name, "read", "#dev").out
+        # what is in it can be read all the same
+        with Read(there.home, there.clock(), in_use=there.outer.in_use) as read:
+            board, dev = page(read, f"/p/{name}/board/epics"), page(read, f"/p/{name}/channels/dev")
+        assert "An epic" in str(board) and "Hello all" in str(dev)
 
         # one that doesn't have what the folder has
         empty = Project(tmp_path / "another")
@@ -332,10 +334,9 @@ def test_one_that_never_had_a_project(tmp_path: Path):
     assert not is_from_before(home)
 
 
-def test_the_commands_say_to_start_the_swarm_first(in_a_folder: Together, tmp_path: Path):
+def test_check_says_to_start_the_swarm_first(in_a_folder: Together, tmp_path: Path):
     swarmcafe = Commands(tmp_path / "home")
-    for command in ("check", "tickets", "chat"):
-        said = swarmcafe(command)
-        assert said.code == 1 and "Run `swarmcafe serve` first" in said.err
+    said = swarmcafe("check")
+    assert said.code == 1 and "Run `swarmcafe serve` first" in said.err
     said = swarmcafe("serve", when={"is running": ctrl_c})
     assert said.code == 0 and "What was here is the project" in said.out and "needs a remote" in said.out

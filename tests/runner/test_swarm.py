@@ -400,19 +400,12 @@ def test_a_refused_sign_in_says_what_to_do(running_swarm: SwarmUnderTest):
     (task,) = there.tasks(there.epic(f"{REFUSED}\n{writes('one')}"))
     there.until(lambda: there.ends(task) and not there.tick())
     (told,) = [line for line in there.says if line.startswith("for you: ")]
-    assert "Sign in again with `swarmcafe login scripted`. Then everything goes on where it was." in told
+    assert "Sign in again under Settings, Accounts. Then everything goes on where it was." in told
     there.move_clock(600)
     there.until(lambda: not there.tick())
     assert there.ends(task) == ["interrupted"] and tries(there, task) == 0
     there.home.of.save_sign_in("scripted", "a new one")
     there.until_done(task)
-
-
-def test_what_to_do_about_a_sign_in_names_the_namespace(opens: Opens):
-    with opens(namespace="shop") as there:
-        (task,) = there.tasks(there.epic(REFUSED))
-        there.until(lambda: there.ends(task) and not there.tick())
-        assert "Sign in again with `swarmcafe login scripted --namespace shop`." in "\n".join(there.says)
 
 
 def test_a_question_keeps_the_unfinished_work(running_swarm: SwarmUnderTest):

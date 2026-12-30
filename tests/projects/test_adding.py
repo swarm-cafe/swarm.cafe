@@ -277,11 +277,11 @@ def test_the_way_to_merge_is_not_allowed(there: There, github: FakeGitHub):
 @pytest.mark.rule("R9.1-9")
 def test_no_sign_in_for_this_owner(there: There, github: FakeGitHub):
     (there.home.folder / "sign-ins.json").unlink()
-    assert "Run `swarmcafe login github`" in there.refused(SHOP)
+    assert "Sign in under Settings, Accounts" in there.refused(SHOP)
     as_app(there, github)
     said = there.refused("https://github.com/globex/library")
     assert "there is no sign-in for what globex has on GitHub" in said
-    assert "Run `swarmcafe login github globex/library`" in said
+    assert "Sign in under Settings, Accounts" in said
 
 
 def test_the_app_is_not_installed(there: There, github: FakeGitHub):

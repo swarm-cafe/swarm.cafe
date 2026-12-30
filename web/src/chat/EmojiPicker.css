@@ -1,0 +1,7 @@
+.emoji-picker { font-family: var(--chat-font); width: 320px; padding: 10px; border: 1px solid var(--menu-border); border-radius: 10px; background: var(--menu-bg); box-shadow: var(--menu-shadow); }
+.emoji-picker input { width: 100%; padding: 7px 10px; border: 1px solid var(--menu-border); border-radius: 8px; outline: 0; background: var(--bg); color: var(--fg); font: inherit; }
+.emoji-picker input:focus { border-color: var(--link); }
+.emoji-picker .all { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; max-height: 210px; margin-top: 8px; overflow: auto; }
+.emoji-picker button { height: 34px; padding: 0; border-radius: 6px; font-size: 20px; line-height: 1; }
+.emoji-picker button:hover { background: var(--menu-hover); }
+.emoji-picker p { padding: 4px 2px; color: var(--muted); font-size: 13px; }

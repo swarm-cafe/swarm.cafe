@@ -1,4 +1,4 @@
-.button { padding: 6px 14px; border-radius: 8px; border: 1px solid var(--border); font-weight: 600; white-space: nowrap; }
+.button { padding: 6px 14px; border-radius: 8px; border: 1px solid var(--border); color: var(--fg); font-weight: 600; white-space: nowrap; }
 .button:hover:enabled { background: var(--hover); }
 .button.main { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 700; }
 .button.main:hover:enabled { background: var(--accent); }

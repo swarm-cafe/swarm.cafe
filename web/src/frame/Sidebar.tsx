@@ -1,46 +1,43 @@
+import type { ReactNode } from 'react'
+import { ACTIVITY, chat, HELP, path } from '../app/addresses'
+import { ProjectMenu } from '../app/ProjectMenu'
+import type { Shell } from '../data'
+import { Avatar } from '../parts/Avatar'
+import { Icon } from '../parts/Icon'
 import './Sidebar.css'
 
-/** Where you are: a page, a channel or an employee. */
-export type Place = 'activity' | 'board' | 'workflow' | `#${string}` | `@${string}`
-
 interface Props {
-  /** the name of the swarm you're looking at */
-  swarm: string
-  /** how many items of Activity are new */
-  activity: number
-  channels: { name: string, unread: number }[]
-  employees: { name: string, working: boolean }[]
-  current: Place | null
+  shell: Shell
+  /** the address of the entry that you're on */
+  current: string | null
 }
 
-export function Sidebar({ swarm, activity, channels, employees, current }: Props) {
-  const item = (place: Place, unread = 0) => ({
-    type: 'button' as const,
-    className: `item ${unread ? 'unread' : ''}`,
-    'aria-current': place === current ? 'page' as const : undefined,
-  })
+export function Sidebar({ shell, current }: Props) {
+  const { project, channels, employees } = shell
+  const entry = (to: string, sign: ReactNode, label: string, count = 0, what = 'unread') => (
+    <a key={to} className={`item ${count ? 'unread' : ''}`} href={to} aria-current={to === current ? 'page' : undefined}>
+      <span className="sign">{sign}</span><span className="label">{label}</span>
+      {count > 0 && <span className="count" aria-label={`${count} ${what}`}>{count}</span>}
+    </a>
+  )
+  const help = entry(chat(null, HELP), '#', HELP, shell.help_unread)
   return (
     <aside className="sidebar">
-      <header><div className="name">swarm.cafe</div><div className="swarm">{swarm}</div></header>
+      <ProjectMenu swarm={shell.swarm} project={project} projects={shell.projects} />
       <nav>
-        <button {...item('activity', activity)}>Activity<Count n={activity} what="new" /></button>
-        <button {...item('board')}>Board</button>
-        <button {...item('workflow')}>Workflow</button>
-        <h2>Channels</h2>
-        {channels.map(({ name, unread }) => (
-          <button key={name} {...item(`#${name}`, unread)}><span className="sign">#</span>{name}<Count n={unread} what="unread" /></button>
-        ))}
-        <h2>Employees</h2>
-        {employees.map(({ name, working }) => (
-          <button key={name} {...item(`@${name}`)}>
-            <span className="sign"><span className={`presence ${working ? 'working' : ''}`} title={working ? 'working' : 'not working'} /></span>{name}
-          </button>
-        ))}
+        {entry(path(ACTIVITY), <Icon name="activity" />, 'Activity', shell.new, 'new')}
+        {project === null ? <>{help}{entry(path({ page: 'add' }), <Icon name="add" />, 'Add project')}</> : <>
+          {entry(path({ page: 'board', project, level: 'epics', ticket: null, message: null }), <Icon name="board" />, 'Board')}
+          {entry(path({ page: 'workflow', project, level: 'epic', ticket: null }), <Icon name="workflow" />, 'Workflow')}
+          <h2>Channels</h2>
+          {channels.map(({ name, unread }) => entry(chat(project, name), '#', name, unread))}
+          {help}
+          {employees.length > 0 && <h2>Employees</h2>}
+          {employees.map(({ name, working }) => entry(path({ page: 'employee', project, name }), <>
+            <Avatar name={name} size="small" /><span className={`presence ${working ? 'working' : ''}`} title={working ? 'working' : undefined} />
+          </>, name))}
+        </>}
       </nav>
     </aside>
   )
-}
-
-function Count({ n, what }: { n: number, what: string }) {
-  return n > 0 ? <span className="count" aria-label={`${n} ${what}`}>{n}</span> : null
 }

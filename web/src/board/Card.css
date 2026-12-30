@@ -1,0 +1,21 @@
+.card { display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border: 1px solid var(--card-border); border-radius: 8px; background: var(--card-bg); color: var(--fg); font-size: 14px; text-decoration: none; scroll-margin: 12px; }
+.card:hover { border-color: var(--card-border-hover); }
+.card[aria-current] { border-color: var(--link); }
+.card:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+.card .first { display: flex; align-items: center; justify-content: space-between; min-height: 20px; }
+.card .number { color: var(--muted); font-size: 12px; }
+.card .who { display: flex; align-items: center; }
+.card .others { margin-left: 4px; color: var(--muted); font-size: 12px; }
+.card .avatar { border-radius: 50%; }
+.card .avatar + .avatar { margin-left: -2px; box-shadow: 0 0 0 1px var(--card-bg); }
+.card .what { overflow-wrap: anywhere; }
+.card .last { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 10px; color: var(--muted); font-size: 12px; }
+.card .waits { grid-column: 1; overflow-wrap: anywhere; }
+.card .waits.yours { color: var(--waits); }
+.card .part-done { grid-column: 1; display: flex; align-items: center; gap: 7px; }
+.card progress { width: 44px; height: 4px; overflow: hidden; border: 0; border-radius: 2px; background: var(--card-rest); appearance: none; }
+.card progress::-webkit-progress-bar { background: var(--card-rest); }
+.card progress::-webkit-progress-value { background: var(--st-done); }
+.card progress::-moz-progress-bar { background: var(--st-done); }
+.card .comments { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 4px; }
+.card .comments .icon { width: 13px; height: 13px; }

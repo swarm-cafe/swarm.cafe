@@ -1,6 +1,6 @@
 # An official release of main, started by every merge into it. One run at a time: of the waiting ones only the newest
 # stays, and it covers all merges before it. All gates run in full on the commit. When they pass, exactly that commit
-# gets a version as its tag and a GitHub release, even if main has moved since.
+# gets a version as its tag and a GitHub release with the package, even if main has moved since.
 name: release
 on:
   push:
@@ -105,6 +105,13 @@ jobs:
           fetch-depth: 0 # the tags show whether the commit is released already
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: uv run --no-project --python 3.14 python -m ci.release ${{ github.run_number }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      # the package, with the website in it. Only the last step gets the token
+      - run: uv run --no-project --python 3.14 python -m website package
+      - run: uv build --clear
+      - run: uv run --no-project --python 3.14 python -m website packed dist/*.whl
+      - run: uv run --no-project --python 3.14 python -m ci.release ${{ github.run_number }} dist/*.whl
         env:
           GH_TOKEN: ${{ github.token }}

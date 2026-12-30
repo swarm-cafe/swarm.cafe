@@ -1,0 +1,19 @@
+.board-head { justify-content: flex-start; }
+.board-head .title { flex: none; }
+.board-head .switch { border: 0; background: none; }
+.board-head .switch button { padding: 4px 11px; border: 1px solid transparent; }
+.board-head .switch button[aria-pressed=true] { border-color: var(--card-border-hover); background: var(--card-chosen); box-shadow: none; }
+.board { flex: 1; display: flex; gap: 8px; min-height: 0; padding: 12px; overflow-x: auto; }
+.no-tickets { flex: none; padding: 20px 20px 4px; color: var(--muted); }
+.column { flex: none; display: flex; flex-direction: column; width: 244px; border-radius: 10px; background: var(--column-bg); }
+.column h2 { flex: none; display: flex; align-items: center; gap: 8px; padding: 11px 14px 9px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.column .how-many { color: var(--muted); font-weight: 400; }
+.column .cards { flex: 1; display: flex; flex-direction: column; gap: 6px; min-height: 0; padding: 2px 8px 8px; overflow-y: auto; }
+.column .card { flex: none; }
+.column .more { flex: none; padding: 7px; border-radius: 8px; color: var(--muted); font-size: 13px; }
+.column .more:hover { background: var(--card-bg); color: var(--fg); }
+.column.empty { width: 230px; background: none; }
+.column.empty h2 { color: var(--muted); }
+.column.empty ul { margin: 0; padding: 0 14px; overflow-y: auto; list-style: none; }
+.column.empty li { display: flex; align-items: center; gap: 8px; height: 32px; color: var(--muted); font-size: 13px; }
+.column.empty .how-many { margin-left: auto; }

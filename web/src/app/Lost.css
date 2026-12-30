@@ -1,0 +1,4 @@
+.lost, .why { flex: none; padding: 8px 20px; overflow-wrap: anywhere; font-size: 14px; }
+.lost { background: var(--error); color: var(--error-fg); font-weight: 600; }
+.why { background: var(--me-bg); color: var(--me-fg); }
+.why a { color: inherit; font-weight: 600; }

@@ -90,7 +90,7 @@ class SharedStore:
         with self._store.transaction() as con:
             con.execute("DELETE FROM project WHERE name = ?", (project,))
 
-    # what you've asked for with a command
+    # what you've asked for on the website
 
     def begins(self, order: str) -> bool:
         """Whether it's the first time. When the swarm was killed in the middle of it, it comes again."""
@@ -133,6 +133,13 @@ class SharedStore:
             saving.add(con, event, ASSISTANT, Place(HELP), text, told=key)
         return True
 
+    def told(self, key: str) -> int:
+        """The number of the message with which you were told this."""
+        with self._store.transaction() as con:
+            message = told(con, key)
+        assert message is not None
+        return message
+
     def outages(self) -> dict[str, str]:
         with self._store.transaction() as con:
             return outages(con)
@@ -160,6 +167,12 @@ class SharedStore:
             return [tuple(row) for row in con.execute(query, (HELP,))]
 
 
+def told(con: sqlite3.Connection, key: str) -> int | None:
+    """None: you weren't."""
+    row = con.execute("SELECT id FROM chat_message WHERE told = ?", (key,)).fetchone()
+    return None if row is None else row["id"]
+
+
 def projects(con: sqlite3.Connection) -> dict[str, Known]:
     rows = con.execute("SELECT name, state, why, since FROM project ORDER BY name")
     return {row["name"]: Known(row["name"], row["state"], row["why"], _time(row["since"])) for row in rows}
@@ -184,13 +197,19 @@ def outages(con: sqlite3.Connection) -> dict[str, str]:
 
 
 def shared_store(
-    home: Home, lock: IO[str], clock: Callable[[], datetime], say: Callable[[str], None], chain: Chain = SHARED_CHAIN
+    home: Home,
+    lock: IO[str],
+    clock: Callable[[], datetime],
+    say: Callable[[str], None],
+    chain: Chain = SHARED_CHAIN,
+    on_commit: Callable[[], None] = lambda: None,
 ) -> SharedStore:
-    """Brought to the tables of this version first. The caller has its lock. Raises `Refusal`."""
+    """Brought to the tables of this version first. The caller has its lock. `on_commit`: as for `Store.open`. Raises
+    `Refusal`."""
     path = home.shared_database
     with usable(path, home.copies, home, chain):
         _bring(path, home.copies, clock(), say, search.refill_messages, chain, "The shared database")
-        return SharedStore(Store.open(path, lock=lock, chain=chain), clock)
+        return SharedStore(Store.open(path, on_commit=on_commit, lock=lock, chain=chain), clock)
 
 
 # ---- that of a project ----------------------------------------------------------------------------------------------
@@ -203,9 +222,10 @@ def migrated_store(
     say: Callable[[str], None],
     chain: Chain,
     stop: threading.Event | None = None,
+    on_commit: Callable[[], None] = lambda: None,
 ) -> Store:
     """The database of a project, brought to the tables of this version first. The caller has its lock. `stop`: once
-    it's set, a migration that hasn't ended changes nothing."""
+    it's set, a migration that hasn't ended changes nothing. `on_commit`: as for `Store.open`."""
 
     def refill(con: sqlite3.Connection) -> None:
         search.refill(con)
@@ -214,7 +234,7 @@ def migrated_store(
 
     with usable(home.database, home.copies, home.of, chain):
         _bring(home.database, home.copies, now, say, refill, chain, "The database")
-        return Store.open(home.database, lock=lock, chain=chain)
+        return Store.open(home.database, on_commit=on_commit, lock=lock, chain=chain)
 
 
 def _bring(

@@ -29,6 +29,7 @@ from swarm_cafe.connectors.merge_requests import (
     SignInsDamaged,
     SomebodyPushed,
     Unreachable,
+    for_the_website,
 )
 from swarm_cafe.connectors.stand_in import StandIn, requests_in
 from swarm_cafe.home import Home, ProjectHome
@@ -80,7 +81,9 @@ class Contact:
             kind: Kind = "away" if isinstance(error, Unreachable) else "sign-in"
             now = self._clock()
             since = before.since if before is not None and before.kind == kind else now
-            self._outages[way] = Outage(kind, str(error), since, now, where, isinstance(error, SignInsDamaged))
+            self._outages[way] = Outage(
+                kind, for_the_website(error), since, now, where, isinstance(error, SignInsDamaged)
+            )
 
     def answered(self, where: str | None) -> bool:
         """Whether it has since the start of the swarm. None: the project's service."""
@@ -93,6 +96,11 @@ class Contact:
             each: set[tuple[str | None, Kind]] = {(one.where, one.kind) for one in self._outages.values()}
         found = [self.outage(kind, where) for where, kind in each]
         return [one for one in found if one is not None]
+
+    def refusals(self) -> list[Outage]:
+        """Of the sign-in, one for each way that is refused now."""
+        with self._lock:
+            return [one for one in self._outages.values() if one.kind == "sign-in" and not one.of_all]
 
     def outage(self, kind: Kind, *where: str | None) -> Outage | None:
         """The one that has gone on for longest. `where`: only of this service."""

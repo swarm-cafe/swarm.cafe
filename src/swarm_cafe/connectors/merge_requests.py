@@ -18,13 +18,28 @@ class Unreachable(Exception):
 class SignInRefused(Exception):
     """The sign-in doesn't work any more. Its text says which command fixes it, or `fix` has that or a link alone."""
 
-    def __init__(self, text: str, fix: str | None = None):
+    def __init__(self, text: str, fix: str | None = None, on_the_website: str | None = None):
+        """`on_the_website`: only what is wrong, for whoever signs in there, when `text` names a command."""
         super().__init__(text)
         self.fix = fix
+        self.on_the_website = text if on_the_website is None else on_the_website
 
 
 class SignInsDamaged(SignInRefused):
     """The file with all of them is, so it says nothing about the one for this service."""
+
+
+ACCOUNTS = "Settings, Accounts"  # where you sign in on the website
+SIGN_IN_THERE = f"Sign in under {ACCOUNTS}"
+
+
+def for_the_website(error: Exception) -> str:
+    """What is wrong and what to do, for whoever reads it there and not at a terminal."""
+    if not isinstance(error, SignInRefused) or error.on_the_website == str(error):
+        return str(error)
+    if isinstance(error, SignInsDamaged):  # which says it already
+        return error.on_the_website
+    return f"{error.on_the_website}. {SIGN_IN_THERE}"
 
 
 class Refused(Exception):

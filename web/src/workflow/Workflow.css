@@ -1,0 +1,28 @@
+.workflow-head { justify-content: flex-start; }
+.workflow-head .title { flex: none; }
+.workflow-head .switch { border: 0; background: none; }
+.workflow-head .switch button { padding: 4px 11px; border: 1px solid transparent; }
+.workflow-head .switch button[aria-pressed=true] { border-color: var(--card-border-hover); background: var(--card-chosen); box-shadow: none; }
+.workflow { flex: 1; display: flex; min-height: 0; }
+.workflow .canvas { flex: 1; position: relative; min-width: 0; padding: 0 20px; overflow: auto; background: radial-gradient(var(--wf-dots) 1px, transparent 1px) 0 0 / 20px 20px; }
+.workflow .legend { position: absolute; top: 16px; left: 20px; display: grid; gap: 6px; margin: 0; padding: 0; color: var(--muted); font-size: 12.5px; list-style: none; }
+.workflow .legend li::before { content: ''; display: inline-block; width: 16px; margin-right: 7px; border-top: 3px solid var(--wf-line); vertical-align: 3px; }
+.workflow .legend .way::before { border-color: var(--wf-way); }
+.workflow .legend .from::before { border-color: var(--wf-selected); }
+.workflow .legend .back::before { border-top-style: dashed; border-top-width: 2px; }
+
+.ticket-menu { position: relative; min-width: 0; margin-left: auto; font-size: 14px; }
+.ticket-menu .chosen { display: flex; align-items: center; gap: 8px; max-width: 100%; height: 30px; padding: 0 8px 0 11px; border: 1px solid var(--card-border-hover); border-radius: 7px; background: var(--card-chosen); font-size: 13px; }
+.ticket-menu .chosen span, .ticket-menu .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ticket-menu .icon { flex: none; width: 15px; height: 15px; }
+.ticket-menu .menu { position: absolute; z-index: 5; top: 36px; right: 0; width: 340px; max-height: 420px; padding: 6px; border: 1px solid var(--menu-border); border-radius: 10px; background: var(--menu-bg); box-shadow: var(--menu-shadow); overflow-y: auto; }
+.ticket-menu a { display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 4px 10px; border-radius: 7px; color: var(--fg); text-decoration: none; }
+.ticket-menu a:hover { background: var(--menu-hover); }
+.ticket-menu .number { color: var(--muted); }
+.ticket-menu .what { flex: 1; }
+
+/* without room for both, what it means is below the drawing */
+@container frame (max-width: 999px) {
+  .workflow { flex-direction: column; }
+  .workflow .meaning { width: auto; max-height: 45%; border-top: 1px solid var(--border); border-left: 0; }
+}

@@ -36,7 +36,7 @@ class React:
 
 @dataclass(frozen=True)
 class Seen:
-    """You have read a thread or a ticket's comments up to this message."""
+    """You have read a thread, a ticket's comments, or what begins the threads of a channel, up to this message."""
 
     id: str
     place: Place
@@ -117,8 +117,17 @@ def _answer_there(con: sqlite3.Connection, event: int, team: Team, given: Post, 
 
 def _seen(con: sqlite3.Connection, given: Seen) -> None:
     place = given.place
-    need(place.thread is not None or place.ticket is not None, "only a thread or a ticket is read up to a message")
-    need(reading.place_of(con, given.until) == place, f"message {given.until} isn't {place}")
+    need(place != Place(), "only a channel, a thread or a ticket is read up to a message")
+    there = reading.place_of(con, given.until)
+    if place.channel is not None and place.thread is None:
+        need(there == Place(place.channel, given.until), f"message {given.until} begins no thread {place}")
+        con.execute(
+            """INSERT INTO chat_seen (thread, until) SELECT id, id FROM chat_message
+              WHERE channel = ? AND thread = id AND id <= ? ON CONFLICT DO NOTHING""",
+            (place.channel, given.until),
+        )
+        return
+    need(there == place, f"message {given.until} isn't {place}")
     which = "thread" if place.ticket is None else "ticket"
     con.execute(
         f"""INSERT INTO chat_seen ({which}, until) VALUES (?, ?)

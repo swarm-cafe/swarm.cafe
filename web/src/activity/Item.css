@@ -1,0 +1,18 @@
+.activity-item { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 6px 10px; padding: 11px 16px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 14px; text-decoration: none; }
+.activity-item:hover { background: var(--hover); }
+.activity-item[aria-current] { background: var(--mention-bg); }
+.activity-item:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+.activity-item .head { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.activity-item .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-item time { flex: none; font-size: 12px; }
+.activity-item .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--count); }
+.activity-item .sign { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; background: var(--card-chosen); }
+.activity-item .content { display: flex; flex-direction: column; min-width: 0; }
+.activity-item b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.activity-item .text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; font-family: var(--chat-font); }
+.activity-item.new b, .activity-item.new .what { color: var(--fg); font-weight: 700; }
+.activity-item.new .text { color: var(--fg); }
+.activity-item .waits { margin-top: 2px; font-size: 13px; }
+.activity-item .waits.yours { color: var(--waits); }
+.activity-item .sign .state-symbol { width: 18px; height: 18px; }
+.activity-item .sign:has(.state-symbol) { background: none; }

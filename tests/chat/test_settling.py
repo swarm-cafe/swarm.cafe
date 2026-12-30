@@ -1,5 +1,6 @@
 """What your message settles for a ticket, that whoever answers it waits for that, and what you're told."""
 
+import re
 from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
@@ -28,6 +29,7 @@ from swarm_cafe.core.told import Told
 from swarm_cafe.store.db import Refused
 from tests.chat.conftest import FACTS, LEAD, PM, THE_CODER, Timed
 from tests.support.running import Running
+from tests.support.swarms import PAGES
 from tests.support.world import DEV, SHA, World, contents
 from tests.support.world import PM as MANAGER
 
@@ -54,8 +56,14 @@ def used(chat: Timed, *messages: int) -> list[tuple[str | None, int | None]]:
     return [(there[number].used_as, there[number].used_for) for number in messages]
 
 
+A_PLACE = re.compile(rf"in (#\d+|{PAGES}/channels/\w+/\d+)(?!\w)")
+
+
 def told(chat: Timed) -> dict[str, str]:
-    return {one.key: one.text for one in chat.running.core.told()}
+    """What wants something of you names the ticket or the thread where you answer."""
+    found = {one.key: one.text for one in chat.running.core.told(PAGES)}
+    assert [text for key, text in found.items() if not key.startswith("merged") and not A_PLACE.search(text)] == []
+    return found
 
 
 def fails(chat: Timed, ticket: int) -> None:
@@ -538,8 +546,8 @@ def test_a_question_that_no_model_answers_is_told(chat: Timed):
     assert running.core.next_try(question=question.id).given_up
     ((key, text),) = told(chat).items()
     assert str(question.id) in key
-    assert "It said maybe" in text and f"epic {epic}" in text and "waits" in text
-    assert f'swarmcafe chat write "#{epic}"' in text
+    assert "It said maybe" in text and f"epic #{epic}" in text and "waits" in text
+    assert f"say it in other words in #{epic}" in text
     chat.team(*chat._team)  # pyright: ignore[reportPrivateUsage]
     assert not chat.running.core.next_try(question=question.id).given_up  # but you still know about it
     assert list(told(chat)) == [key]
@@ -576,7 +584,8 @@ def test_you_are_told_once_and_for_as_long_as_it_holds(alone: Timed):
     chat, running = alone, alone.running
     epic = an_epic(chat)
     ((first, text),) = told(chat).items()
-    assert f"epic {epic}" in text and "Carts" in text and f'swarmcafe chat write "#{epic}"' in text
+    assert f"epic #{epic}" in text and "Carts" in text
+    assert text.endswith(f"Yes, or what should be different: answer in #{epic}.")
     assert list(told(chat)) == [first]
     chat.team(*chat._team)  # pyright: ignore[reportPrivateUsage]
     running = chat.running
@@ -596,8 +605,9 @@ def test_you_are_told_what_you_are_asked(running: Running):
     task = asks_you(world, world.epic())
     chat = Timed(running, world=world)
     approval, question = told(chat).values()
-    assert f"epic {epic}" in approval and "merge" in approval and f'swarmcafe chat write "#{epic}"' in approval
-    assert f"task {task}" in question and "How?" in question and f'swarmcafe chat write "#{task}"' in question
+    assert f"epic #{epic}" in approval and "merge" in approval
+    assert f"Yes, or what should be different first: answer in #{epic}." in approval
+    assert f"task #{task}" in question and "How?" in question and f"Answer in #{task}." in question
 
 
 @pytest.mark.rule("R5.5-4")
@@ -626,4 +636,4 @@ def test_the_last_merged_epics_are_told(running: Running):
     assert running.state(epic) == "done"
     assert [key.split("-")[-1] for key in told(chat)] == [str(one) for one in [*done[2:], epic]]
     last = list(told(chat).values())[-1]
-    assert f"epic {epic}" in last and 'swarmcafe chat write "#product"' in last
+    assert f"epic #{epic}" in last and "write it in #product" in last

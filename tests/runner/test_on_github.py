@@ -25,7 +25,7 @@ from tests.support.git_over_http import file_of
 from tests.support.swarms import HAND_IN, SwarmUnderTest, plan
 
 ONE, TWO = f"echo one > one\n{HAND_IN}", f"echo two > two\n{HAND_IN}"
-LOGIN = "`swarmcafe login github`"
+LOGIN = "Sign in under Settings, Accounts"
 
 
 @pytest.fixture
@@ -93,7 +93,7 @@ def test_an_epic_is_merged_by_itself(there: SwarmUnderTest, project: Project, gi
     assert tested != head(project) and project.git("diff", tested, "main") == ""
     assert there.one("SELECT sha FROM main_version ORDER BY id DESC LIMIT 1") == head(project)
     said = " ".join(text for _, text in there.said(f"#{epic}"))
-    assert f"epic {epic}, An epic, is merged into main." in said and "isn't exactly" not in said
+    assert f"epic #{epic}, An epic, is merged into main." in said and "isn't exactly" not in said
     assert there.told() == []
 
 
@@ -447,7 +447,7 @@ def test_the_first_start_needs_github(there: SwarmUnderTest, github: FakeGitHub)
         there.restart()
     there.close()
     github.away, github.token = False, "another"
-    with pytest.raises(SignInRefused, match=LOGIN):
+    with pytest.raises(SignInRefused, match="`swarmcafe login github`"):
         there.restart()
     there.close()
     github.token = "a-token"

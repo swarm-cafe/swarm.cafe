@@ -35,19 +35,6 @@ def test_where_a_message_is(talk: Talk):
         assert reading.place_of(con, 999) is None
 
 
-def test_the_latest_threads_of_a_channel(talk: Talk):
-    first, second, third = (talk.you("#dev", text) for text in ("one", "two", "three"))
-    talk.you("#general", "elsewhere")
-    last = talk.says(ADA, first, "An answer")
-    with talk.con() as con:
-        there = reading.threads(con, "dev", 2)
-    assert [(thread.first.id, thread.last.id, thread.answers) for thread in there] == [
-        (first, last, 1),
-        (third, third, 0),
-    ]
-    assert second not in {thread.first.id for thread in there}
-
-
 def test_a_replaced_message_knows_its_latest_correction(talk: Talk):
     thread = talk.you("#dev", "Use Postgres")
     talk.you(thread, "Use MySQL", replaces=thread)
@@ -82,20 +69,16 @@ def test_what_is_new_for_you(talk: Talk):
     assert talk.new() == [other, third]
 
 
-def test_a_comment_on_a_ticket_is_new_for_you_and_in_no_channel(talk: Talk):
+def test_a_comment_on_a_ticket_is_in_no_channel(talk: Talk):
     comment = talk.says(PM, "ticket", "@human, what about old orders?")
-    assert talk.new() == [comment]
-    assert [message.id for message in talk.messages("ticket")] == [comment]
-    with talk.con() as con:
-        assert [reading.threads(con, channel, 10) for channel in talk.chat.team.channels] == [[], [], [], []]
-    talk.seen("ticket", comment)
-    assert talk.new() == []
+    assert [message.id for message in talk.messages("ticket")] == [comment] and talk.new() == []
+    assert [talk.messages(f"#{channel}") for channel in talk.chat.team.channels] == [[], [], [], []]
 
 
 def test_reading_works_beside_the_swarm(talk: Talk, database: Path):
     message = talk.says(ADA, "#dev", "Hello")
     with db.reading(database) as con:
-        assert [one.id for one in reading.new_for_you(con)] == [message]
+        assert reading.unread(con) == [("dev", message, message)]
 
 
 def test_the_core_looks_again_after_a_message(talk: Talk):

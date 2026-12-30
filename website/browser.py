@@ -1,4 +1,7 @@
-"""The browser and the fonts that draw the pictures, from one version of nixpkgs."""
+"""The browser and the fonts that draw the pictures, from one version of nixpkgs.
+
+The tests in a real browser use them too.
+"""
 
 import json
 import shutil
@@ -60,6 +63,18 @@ def ready() -> Browser:
         if not settings.exists() or settings.read_text() != content:  # another run may be reading it
             settings.write_text(content)
     return Browser(chromium / "bin/chromium", settings)
+
+
+def whole(file: str) -> int:
+    """Runs the tests of a file in web/whole/, and returns the exit code. tests/site/whole says where their swarm is.
+
+    What the pages showed when a test failed is in .cache/website/whole/ afterwards."""
+    pinned = ready()
+    settings = {"CHROMIUM": str(pinned.chromium), "FONTCONFIG_FILE": str(pinned.fonts)}
+    shown = (
+        npm.CACHE / "whole" / file.partition(".")[0]
+    )  # Playwright empties this folder first, so each file has its own
+    return npm.run("whole", file, "--output", str(shown), settings=settings)
 
 
 def nix_build(revision: str, link: Path) -> list[Path]:

@@ -16,13 +16,16 @@
   see it, what exactly, and why.
 - **Waiting for you:** the epic doesn't go on until you're done. Other epics aren't held up.
 - **The link:** a comment on the epic, such as "4 screens changed, 1 of them unexpected", and an item in Activity
-  that is marked until you've answered.
+  that waits for you until you've answered. What waits for you is worked out from what is saved, in `core/waiting.py`.
 - **Reviews on the website:** a list of all open and finished ones, with their rounds. The page for one review exists and
   stays as it is. It gets and saves everything through its `ReviewSource` (`web/src/review/api.ts`), so only what is behind that
-  moves: from the small server in `reviews/` to the swarm.
+  moves: from the small server in `reviews/` to the website's own (`src/swarm_cafe/website/`). What that sends and takes is described
+  in `data.py` there. The page gets an address like all others, and a link from the ticket.
 - **The answers** move too, from files in `docs/reviews/screens/` to the swarm's database.
 - **Your answer:** Done without comments lets the epic go on. Comments become findings, and the epic goes back to In
   Progress.
+- **In the drawing of the workflow:** each new state and transition needs its explanation in `workflow/meanings.toml`, and each new state
+  its place in `web/src/workflow/places.ts`.
 - **For every website project**, not only swarm.cafe: the settings say how its pictures are made and where they are.
 
 ## Not in this step

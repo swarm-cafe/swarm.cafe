@@ -6,7 +6,7 @@
 
 | Gate | What it runs | When |
 |---|---|---|
-| `check` | lint, types, links, unit tests, the state machines, whole epics played by scripted agents, the connectors' test suites, whether every change of the schema has its proved migration, the website's own checks and the pictures of its stories | all the time |
+| `check` | lint, types, links, unit tests, the state machines, whole epics played by scripted agents, the connectors' test suites, whether every change of the schema has its proved migration, what each page of the website gets from its server and what that refuses, the website's own checks and the pictures of its stories | all the time |
 | `check --full` | everything in `check`, crashes of the main epic and of a conversation in the chat, the whole way from a wish in the chat to `main` once, TLC, and the comparison of the code with the model of a small epic | while you work on the code or the workflow |
 | `verify` | everything in `check --full` but the comparison of the migrations with `main`, crashes of every other scripted epic, that whole way, killed after everything that it saves, the comparison with a larger epic, the website in a real browser, a whole review of changed screens, whether you approved every changed screen, every detour in whole epics, three epics at once with scripted agents in real containers, also when the swarm is killed | in CI, for every epic, and in swarm.cafe's own repository before a push and after each merge |
 | `just prove-all-migrations` | the proofs of all migrations, and migrations of fuzzed and recorded databases | in CI, in the job `migrations`: for a pull request that touches a migration, and after each merge |
@@ -20,6 +20,10 @@
   ordinary processes. The scripted project's whole suite runs on the machine, as it always does. `check` needs the
   internet only to download the website's packages and its browser once.
 - Both need Node for the website, Nix for the browser that draws its pictures, and Git LFS for the pictures themselves.
+- The website in a real browser: each test starts `swarmcafe serve` as a process of its own, with scripted agents, and uses
+  it as you would. A page with an error in its console, or one that asks any other address for something, fails its test.
+  The tests are in `web/whole/`, and what starts the swarm for them is in `tests/site/whole/`. What the pages showed when
+  a test failed is in `.cache/website/whole/`.
 - `just migration` and `just prove-all-migrations` need Java 21 or newer for CQL, and `make` with a C compiler to
   build E, which CQL uses, once. Both are in Git LFS, in `migrations/lfs/`. When one isn't there, `check` downloads it
   to be committed: the newest CQL, and the E that CQL can read.
@@ -182,6 +186,8 @@ comparison, the replay, the crashes and the detours in whole epics.
   to use its number again, or to remove a released one.
 - **When `check`, `verify` and `migrations` pass**, the tested commit gets a tag and a GitHub release,
   `vYYYY.MM.DD.BuildNumber`: the UTC date and the number of the run. Failed and replaced runs leave gaps in the numbers.
+- **The release carries the package** that was built from that commit, with the finished website in it. So whoever installs it needs no
+  Node.
 - **When one fails**, there is no release, and merging goes on. The next green run releases everything since the last release.
 - Repeating an old run whose commit is in a release creates nothing. Don't repeat one while another is waiting, since it
   takes the waiting one's place.
@@ -210,5 +216,8 @@ only a few.
   found before it fails somewhere else.
 - When a branch changes pictures, you review them with `/review-screens`. Your answers are committed with the branch, in
   `docs/reviews/screens/`.
+- What the server sends to a page and takes from it is described once, in `src/swarm_cafe/website/data.py`. The types in
+  `web/src/data.ts` are made from that with `python -m checks.data_types`, and `check` fails when the two differ. So no
+  story can use data that the server can't send.
 - `verify` fails while a changed picture has no approval or closed comment from you. An approval only holds for the two pictures
   you saw, so a new picture on the branch or on `main` needs a new one.

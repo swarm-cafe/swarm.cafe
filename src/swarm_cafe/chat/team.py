@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Self
 
 from swarm_cafe.chat.text import folded, tags, with_names
@@ -31,6 +31,7 @@ class Team:
     channels: Mapping[str, tuple[str, ...]]  # the names of the employees in each
     limit: int  # messages between employees in a thread without a word from you
     of_help: bool = False  # the one of `#help`, where every message of yours is answered, whomever it names
+    unknown: bool = False  # the settings can't be read, so there can be more channels than these
 
     @classmethod
     def of(cls, roles: Mapping[str, str], channels: Mapping[str, Sequence[str]], limit: int = THREAD_MESSAGES) -> Self:
@@ -73,9 +74,9 @@ def without_tags(text: str, team: Team) -> str:
     return with_names(text, name)
 
 
-def for_wishes(team: Team | None) -> str:
-    """The channel to write in when you want something new. `team`: None when the settings can't be read."""
-    return PRODUCT if team is None or PRODUCT in team.channels else GENERAL
+def for_wishes(team: Team) -> str:
+    """The channel to write in when you want something new."""
+    return PRODUCT if PRODUCT in team.channels else GENERAL
 
 
-NOBODY = Team.of({}, {})
+NOBODY = replace(Team.of({}, {}), unknown=True)

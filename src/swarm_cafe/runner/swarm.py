@@ -27,6 +27,7 @@ from swarm_cafe.connectors.merge_requests import (
     News,
     Refused,
     SignInRefused,
+    SignInsDamaged,
     Unreachable,
     Withdrawn,
 )
@@ -152,7 +153,11 @@ def fetch_main(worktrees: Worktrees, settings: Settings, say: Callable[[str], No
         worktrees.sync()
     except (Unreachable, SignInRefused) as error:
         if worktrees.main() is None:
-            raise type(error)(f"the first start needs the project's remote, to get the code. {error}") from None
+            needs = "the first start needs the project's remote, to get the code"
+            if isinstance(error, SignInRefused):
+                kind = SignInsDamaged if isinstance(error, SignInsDamaged) else SignInRefused
+                raise kind(f"{needs}. {error}", error.fix, f"{needs}. {error.on_the_website}") from None
+            raise Unreachable(f"{needs}. {error}") from None
         say(f"{error}. The swarm starts with the {settings.repository.branch} that it has")
 
 
@@ -176,12 +181,18 @@ class Swarm:
         only_coders: bool = False,
         github: Mapping[str, OnGitHub] | None = None,
         pauses: Pauses | None = None,
+        not_taken: Callable[[Post | React | Seen, str], None] = lambda given, why: None,
+        mailbox_changed: Callable[[], None] = lambda: None,
+        pages: str = "",
     ):
         """What it shares with other projects: `allowed`, how many coders it may still start now, `accounts`, `thinker`
         and `turnstile`, without which it has the slots of the gates for itself. `stop_waiting` is set when something
         has happened that `tick` would do something about.
 
         `github`: for each repository there, and the worktrees were made with them. `pauses`: without any.
+
+        `not_taken`: hears of what waited in the mailbox and why it's wrong now. `mailbox_changed`: hears when that is
+        gone. `pages`: the address of the project's pages on the website, for what you're told.
 
         `only_coders`: only tasks and their merges are started, and somebody else plays all others. Then the branches of
         epics stay.
@@ -197,6 +208,9 @@ class Swarm:
         self._providers = providers
         self._clock = clock
         self._say = say
+        self._not_taken = not_taken
+        self._mailbox_changed = mailbox_changed
+        self._pages = pages
         self._allowed = allowed
         self._accounts = accounts
         self._thinker = thinker
@@ -274,6 +288,11 @@ class Swarm:
     def adopt(self, repository: str | None) -> int:
         """You want it. The number of its epic. Raises `Refusal`."""
         return adopt(self._core, self._worktrees, self._home.name, repository, self._settings.approval)
+
+    def write(self, given: Post | React | Seen) -> int:
+        """What you write on the website, after all that still waits. Its number. Raises `NotAllowed`."""
+        self._take_in_letters()
+        return self._core.chat.hand_in(given)
 
     @property
     def contact(self) -> Contact:
@@ -759,7 +778,7 @@ class Swarm:
         self._active[key].thread.start()
 
     def _take_in_letters(self) -> None:
-        """What you wrote with a command. One that is there twice after a crash is known already."""
+        """What you wrote while the project didn't run. One that is there twice after a crash is known already."""
         if self._only_coders:
             return
         for letter in letters.read(self._home.chat):
@@ -767,9 +786,11 @@ class Swarm:
             try:
                 self._core.chat.hand_in(given)
             except NotAllowed as error:  # such as a channel that isn't in the settings since this start
+                self._not_taken(given, str(error))
                 self._say(_not_taken(given, error))
             self.reached("letter saved")
             letter.file.unlink()
+            self._mailbox_changed()  # only now, as a page also looks into the mailbox
 
     def _listen(self) -> None:
         """What is new on the merge requests since the last news that was dealt with, also before a restart."""
@@ -886,7 +907,7 @@ class Swarm:
         if self._only_coders or last == self._told_until:
             return
         self._told_until = last
-        for one in self._core.told(self._home.its_option):
+        for one in self._core.told(self._pages):
             if one.key in self._told:
                 continue
             if one.place is not None:
@@ -1583,7 +1604,8 @@ def _reads_in(paused: halting.Paused) -> Path | None:
 def _not_taken(given: Post | React | Seen, why: NotAllowed) -> str:
     match given:
         case Post():
-            return f"your message isn't taken, since {why}: {given.text}"
+            # its text can have something secret in it, and `#help` has it without that
+            return f"your message isn't taken, since {why}. Its text is in #help"
         case React():
             return f"your reaction {given.emoji} isn't taken, since {why}"
         case Seen():

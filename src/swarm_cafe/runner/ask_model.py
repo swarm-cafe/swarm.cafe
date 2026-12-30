@@ -94,12 +94,15 @@ def ask_model(
         finally:
             tool.close()
         if codes == [0]:
-            kept.say("ended", clock(), why="it has answered")
+            kept.say("ended", clock(), how="handed_in", why="it has answered")
             return kept.clean("".join(said))
         if trouble is None or stop.is_set():
             why = "the agent broke" if ended is not None else f"it didn't answer for {LONGEST:.0f} seconds"
             trouble = Trouble("passing", "it was stopped" if stop.is_set() else f"{why}. {record} says more", None)
-        kept.say("ended", clock(), why=trouble.text)
+        if stop.is_set():
+            kept.say("ended", clock(), how="interrupted")
+        else:  # as its run ends (`because_of`)
+            kept.say("ended", clock(), how="failed" if trouble.kind == "passing" else "interrupted", why=trouble.text)
         return replace(trouble, text=kept.clean(trouble.text))
     finally:
         kept.close()

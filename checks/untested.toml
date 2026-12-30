@@ -2,8 +2,6 @@
 # `check` fails when a rule or an assumption is missing here, and also when one is here that has a test by now.
 
 [rules]
-"R1.1-2" = { step = "5", reason = "`configure` comes with the settings page of the website" }
-"R1.2-2" = { step = "5", reason = "There is no website yet" }
 "R2.1-6" = { step = "7", reason = "There is no engineering manager yet" }
 "R3.7-1" = { step = "8", reason = "There is no external chat yet" }
 "R3.7-2" = { step = "8", reason = "There is no external chat yet" }
@@ -11,7 +9,6 @@
 "R3.8-1" = { step = "8", reason = "There are no notifiers yet" }
 "R3.8-2" = { step = "8", reason = "There are no notifiers yet" }
 "R4.2-2" = { step = "7", reason = "The way of such an epic is tested, but there are no proposals that you could approve" }
-"R4.7-2" = { step = "5", reason = "The history is saved, but nothing shows it yet" }
 "R4.9-1" = { step = "8", reason = "There is no external board yet" }
 "R4.9-2" = { step = "8", reason = "There is no external board yet" }
 "R4.9-3" = { step = "8", reason = "There is no external board yet" }
@@ -21,50 +18,11 @@
 "R4.10-4" = { step = "8", reason = "No ticket comes from another system yet" }
 "R4.10-5" = { step = "8", reason = "No ticket comes from another system yet" }
 "R4.10-6" = { step = "8", reason = "No ticket comes from another system yet" }
-"R9.5-1" = { step = "5", reason = "Archiving is tested, but the settings where you find them come with the website" }
-"R9.5-2" = { step = "5", reason = "Deleting is tested, but the settings where you do it come with the website" }
-"R10.1-1" = { step = "5", reason = "There is no website yet" }
-"R10.1-2" = { step = "5", reason = "There is no website yet" }
-"R10.1-3" = { step = "5", reason = "There is no website yet" }
-"R10.1-4" = { step = "5", reason = "There is no website yet" }
-"R10.1-5" = { step = "8", reason = "There is no website and no external chat or board yet" }
-"R10.1-6" = { step = "8", reason = "There is no website and no external chat or board yet" }
-"R10.1-7" = { step = "5", reason = "There is no website yet" }
-"R10.2-1" = { step = "5", reason = "There is no website yet" }
-"R10.2-2" = { step = "5", reason = "There is no website yet" }
-"R10.2-3" = { step = "5", reason = "There is no website yet" }
-"R10.2-4" = { step = "5", reason = "There is no website yet" }
-"R10.2-5" = { step = "5", reason = "There is no website yet" }
-"R10.3-1" = { step = "5", reason = "There is no website yet" }
-"R10.3-2" = { step = "5", reason = "There is no website yet" }
-"R10.3-3" = { step = "5", reason = "There is no website yet" }
-"R10.3-4" = { step = "5", reason = "There is no website yet" }
-"R10.4-1" = { step = "5", reason = "There is no website yet" }
-"R10.4-2" = { step = "5", reason = "There is no website yet" }
-"R10.4-3" = { step = "5", reason = "There is no website yet" }
-"R10.4-4" = { step = "5", reason = "There is no website yet" }
-"R10.4-5" = { step = "5", reason = "There is no website yet" }
-"R10.4-6" = { step = "5", reason = "There is no website yet" }
-"R10.5-1" = { step = "5", reason = "There is no website yet" }
-"R10.5-2" = { step = "5", reason = "There is no website yet" }
-"R10.5-3" = { step = "5", reason = "There is no website yet" }
-"R10.5-4" = { step = "5", reason = "There is no website yet" }
-"R10.6-1" = { step = "5", reason = "There is no website yet" }
-"R10.6-2" = { step = "5", reason = "There is no website yet" }
-"R10.6-3" = { step = "5", reason = "There is no website yet" }
-"R10.6-4" = { step = "5", reason = "There is no website yet" }
-"R10.7-1" = { step = "5", reason = "There is no website yet" }
-"R10.8-2" = { step = "5", reason = "There is no website yet" }
-"R10.8-3" = { step = "5", reason = "There is no website yet" }
-"R10.9-1" = { step = "5", reason = "There is no website yet" }
-"R10.9-2" = { step = "5", reason = "There is no website yet" }
-"R10.9-3" = { step = "5", reason = "There is no website yet" }
-"R10.10-1" = { step = "5", reason = "There is no website yet" }
-"R10.10-2" = { step = "5", reason = "There is no website yet" }
-"R10.11-1" = { step = "7", reason = "There is no website yet, and no time is measured" }
-"R10.12-1" = { step = "5", reason = "There is no website yet" }
-"R10.12-2" = { step = "5", reason = "There is no website yet" }
-"R10.12-3" = { step = "5", reason = "There is no website yet" }
+"R10.1-1" = { step = "7", reason = "The website has no page yet that shows how fast the team is" }
+"R10.1-5" = { step = "8", reason = "There is no external chat or board yet" }
+"R10.1-6" = { step = "8", reason = "There is no external chat or board yet" }
+"R10.2-2" = { step = "7", reason = "There are no proposals yet. Everything else in it is tested" }
+"R10.11-1" = { step = "7", reason = "No time is measured yet" }
 "R12.1-1" = { step = "7", reason = "There is no engineering manager yet" }
 "R12.1-2" = { step = "7", reason = "There is no engineering manager yet" }
 "R12.1-3" = { step = "7", reason = "There is no engineering manager yet" }

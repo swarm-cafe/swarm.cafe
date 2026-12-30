@@ -14,18 +14,36 @@ from pathlib import Path
 from typing import Any, TextIO, override
 from unittest.mock import patch
 
+import yaml
+
 from checks import stamp
 from swarm_cafe.cli import run
 from swarm_cafe.home import Home, ProjectHome
+from swarm_cafe.projects.projects import Projects
 from swarm_cafe.runner.containers import BuildFailed, Containers, ContainersFailed, Image, Job, Mount, Process
+from swarm_cafe.runner.desk import Desk
 from swarm_cafe.runner.docker import Docker, DockerContainer
-from swarm_cafe.settings import Tools
+from swarm_cafe.settings import SHARED, Tools
 from swarm_cafe.store.db import reading
 from swarm_cafe.store.versions import CHAIN, SHARED_CHAIN
+from swarm_cafe.website.changes import Changes
+from swarm_cafe.website.files import files
+from swarm_cafe.website.server import Website
 from tests.support.containers import Local, Room
 from tests.support.gates import Clock
 from tests.support.projects import WithScripted
 from tests.support.swarms import Scripted, configure, scripted
+
+USUAL_PORT = yaml.safe_load(SHARED)["port"]
+
+
+class OnAFreePort(Website):
+    """Unless the settings name one, since many tests run beside each other, and maybe a real swarm."""
+
+    def __init__(
+        self, home: Home, projects: Desk[Projects], changes: Changes, port: int, files: Path, *others: Any, **more: Any
+    ):
+        super().__init__(home, projects, changes, 0 if port == USUAL_PORT else port, files, *others, **more)
 
 
 class Machine(Local):
@@ -111,6 +129,7 @@ class Commands:
         self.clock = Clock()
         self.chain = CHAIN
         self.github = "http://127.0.0.1:9"  # nobody is there, so no test reaches the real one
+        self.site: Path | None = root.parent / "site"  # no test needs a page of it. None: the one that is built
 
     def machine(self, namespace: str = "default") -> Machine:
         return self.machines.setdefault(namespace, Machine())
@@ -167,7 +186,12 @@ class Commands:
     def _run(self, arguments: list[str], out: TextIO, err: TextIO, stdin: TextIO) -> int:
         named = arguments.index("--namespace") + 1 if "--namespace" in arguments else None
         providers = self.providers("default" if named is None else "".join(arguments[named : named + 1]))
-        with patch("swarm_cafe.cli.Projects", WithScripted):  # for those that are added
+        # `Projects` for those that are added
+        with (
+            patch("swarm_cafe.cli.Projects", WithScripted),
+            patch("swarm_cafe.cli.Website", OnAFreePort),
+            patch("swarm_cafe.cli.files", files if self.site is None else lambda: self.site),
+        ):
             return run(
                 arguments,
                 root=self.root,

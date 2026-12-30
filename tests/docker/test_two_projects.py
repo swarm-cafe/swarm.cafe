@@ -1,4 +1,4 @@
-"""Two projects of one swarm in real containers, from the command that adds each to an epic in its main."""
+"""Two projects of one swarm in real containers, from adding each to an epic in its main."""
 
 from collections.abc import Generator
 from dataclasses import dataclass, field
@@ -8,12 +8,12 @@ from typing import Any, override
 import pytest
 
 from swarm_cafe.home import Home
+from swarm_cafe.projects.adding import Asked
 from swarm_cafe.runner.containers import Image, Mount
 from swarm_cafe.runner.docker import Docker, DockerContainer
 from tests.docker.conftest import own_namespace
 from tests.docker.image import TOOLS, USER, Sharing
 from tests.repo.conftest import Project
-from tests.support.commands import Commands
 from tests.support.projects import Together
 from tests.support.swarms import CHECK, HAND_IN, VERIFY, gives
 
@@ -53,7 +53,7 @@ class _Together(Together):
         return self._scripted
 
     def adds(self, name: str, *repositories: Project) -> None:
-        """You do, at the command line, while the swarm runs. The agent that imports it finds out how it's tested."""
+        """You do, while the swarm runs. The agent that imports it finds out how it's tested."""
         self.projects.update({one.path.name: one for one in repositories})
         folders = [one.path.name for one in repositories]
         given = {
@@ -67,10 +67,7 @@ class _Together(Together):
             "tools": {"base": TOOLS.base, "setup": list(TOOLS.setup), "caches": {"SCRIPTED": "scripted"}},
         }
         self.script(name, f'{gives("import.json", given)}\nswarm try "$HOME/import.json"')
-        option = ("--namespace", self.namespace)
-        addresses = [f"{one.address}#main" for one in repositories]
-        said = Commands(self.root / "home")("projects", "add", *addresses, "--name", name, *option)
-        assert (said.code, said.err) == (0, "") and "The swarm does it now" in said.out
+        self.yours().add([Asked(one.address, "main") for one in repositories], name)
 
 
 @pytest.fixture
