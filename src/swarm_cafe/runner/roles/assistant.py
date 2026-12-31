@@ -9,6 +9,7 @@ from swarm_cafe.chat.chat import Chat, Newer, Post
 from swarm_cafe.chat.reading import Message
 from swarm_cafe.chat.team import ASSISTANT
 from swarm_cafe.core.inputs import NotAllowed
+from swarm_cafe.packaged import docs
 from swarm_cafe.runner import request
 from swarm_cafe.runner.agent import WENT_THROUGH
 from swarm_cafe.runner.commands import Misused, Problems, as_number, listed
@@ -19,8 +20,6 @@ from swarm_cafe.runner.tool import Reply
 if TYPE_CHECKING:
     from swarm_cafe.projects.adding import Asked
 
-_ALL = Path(__file__).parents[4] / "docs"
-DOCS = (_ALL / "design", _ALL / "architecture")  # of swarm.cafe itself, and all that it sees of any files
 FOUND = 12  # so many parts of the documentation
 LONG = 1500  # characters of each
 
@@ -97,9 +96,9 @@ class Assists:
             for number, there in threads
         ]
         text = (request.TEXTS / "assistant.md").read_text().strip()
-        where = listed([f"`{one}`" for one in DOCS])
-        docs = f"## The documentation\n\nIt's in {where}. You can only read it."
-        return "\n\n".join([text, docs, "## What is new", *said]) + "\n"
+        where = listed([f"`{one}`" for one in docs()])
+        documentation = f"## The documentation\n\nIt's in {where}. You can only read it."
+        return "\n\n".join([text, documentation, "## What is new", *said]) + "\n"
 
     def again(self) -> str:
         """Also what was written meanwhile."""
@@ -189,7 +188,7 @@ def _parts(word: str) -> list[str]:
 
 
 def _files() -> list[Path]:
-    return [file for folder in DOCS for file in sorted(folder.rglob("*.md"))]
+    return [file for folder in docs() for file in sorted(folder.rglob("*.md"))]
 
 
 def _sections(file: Path) -> list[str]:
@@ -199,5 +198,5 @@ def _sections(file: Path) -> list[str]:
         if line.startswith("#"):
             found.append([])
         found[-1].append(line)
-    name = file.relative_to(_ALL.parent)
+    name = file.relative_to(docs()[0].parents[1])
     return [f"{name}:\n" + "\n".join(lines).strip() for lines in found if any(line.strip() for line in lines)]

@@ -1,0 +1,75 @@
+import { box, does, expect, message, paste, sidebar, test, thread, write } from './swarm'
+
+test('formatting is visible while you type, and in the message', async ({ page }) => {
+  await page.goto('/p/shop/channels/general')
+  const typed = box(page, 'Message #general')
+  await typed.click()
+  await page.keyboard.type('A **bold** and an _italic_ word, `code`, https://example.com/ and 🎂')
+  await expect(typed.locator('strong')).toHaveText('bold')
+  await expect(typed.locator('em')).toHaveText('italic')
+  await expect(typed.locator('code')).toHaveText('code')
+  await page.keyboard.press('Shift+Enter')
+  await page.keyboard.type('- one')
+  await page.keyboard.press('Enter') // in a list it begins the next line
+  await page.keyboard.type('two')
+  await expect(typed.locator('ul li')).toHaveText(['one', 'two'])
+  await page.keyboard.press('Control+Enter')
+  await expect(typed).toHaveText('')
+  const sent = message(page, 'word')
+  await expect(sent).toContainText('and 🎂')
+  await expect(sent.locator('strong')).toHaveText('bold')
+  await expect(sent.locator('em')).toHaveText('italic')
+  await expect(sent.locator('code')).toHaveText('code')
+  await expect(sent.locator('ul li')).toHaveText(['one', 'two'])
+  await expect(sent.getByRole('link', { name: 'https://example.com/' })).toHaveAttribute('href', 'https://example.com/')
+})
+
+test('a thread opens beside its channel', async ({ page }) => {
+  await page.goto('/p/shop/channels/general')
+  await write(page, 'Message #general', 'Something else')
+  await write(page, 'Message #general', '@Ada are you there?')
+  await page.getByText('1 reply').click()
+  await expect(message(thread(page), 'Fine')).toBeVisible()
+  const channel = page.getByTestId('messages')
+  await expect(message(channel, 'Something else')).toBeVisible()
+  const [left, right] = [await channel.boundingBox(), await thread(page).boundingBox()]
+  expect(left!.x + left!.width).toBeLessThanOrEqual(right!.x)
+  await page.getByRole('button', { name: 'Close' }).click()
+  await expect(thread(page)).toHaveCount(0)
+  await expect(page).toHaveURL('/p/shop/channels/general')
+})
+
+test('the number of a ticket in a message opens the ticket', async ({ page }) => {
+  await page.goto('/p/shop/channels/product')
+  await write(page, 'Message #product', 'Carts for everybody')
+  await expect(page.getByText('1 reply')).toBeVisible()
+  await paste(page, 'Message #product', `@Ada which one is it?${does("swarm message {here} 'You mean #1'")}`)
+  await message(page, 'which one is it?').getByText('1 reply').click()
+  await message(thread(page), 'You mean').getByRole('link', { name: '#1' }).click()
+  await expect(page).toHaveURL('/p/shop/board/epics/1')
+  await expect(page.getByRole('complementary', { name: 'Epic #1' }).getByRole('heading', { name: 'Carts for everybody' })).toBeVisible()
+})
+
+test('the sidebar has your projects, and everything of the selected one', async ({ page }) => {
+  await page.goto('/p/bakery/channels/general')
+  await write(page, 'Message #general', '@Bea are you there?')
+  await page.goto('/p/shop/channels/general')
+  const side = sidebar(page)
+  const entries = side.getByRole('navigation').getByRole('link')
+  await expect(entries).toContainText(['Activity', 'Board', 'Workflow', 'general', 'help', 'Ada', 'Pam', 'Dev', 'Quinn', 'Cy'])
+  await side.getByRole('button', { name: 'shop' }).click()
+  const menu = side.locator('.menu')
+  await expect(menu.getByRole('link', { name: 'bakery' }).getByLabel('1 new')).toBeVisible()
+  await expect(menu.getByRole('link', { name: 'Add project' })).toBeVisible()
+  await expect(menu).toContainText('Swarm: writing')
+  await menu.getByRole('link', { name: 'bakery' }).click()
+  await expect(page).toHaveURL('/p/bakery/channels/general')
+  await expect(side.getByRole('link', { name: 'Bea' })).toBeVisible()
+  await expect(side.getByRole('link', { name: 'Ada' })).toHaveCount(0)
+  for (const [name, address] of [['Board', '/p/bakery/board/epics'], ['Workflow', '/p/bakery/workflow/epic'], ['Bea', '/p/bakery/employees/Bea'], ['help', '/help']] as const) {
+    await side.getByRole('link', { name }).click()
+    await expect(page).toHaveURL(address)
+    await expect(side.getByRole('link', { name })).toHaveAttribute('aria-current', 'page')
+  }
+  await expect(side.getByRole('button', { name: 'bakery' })).toBeVisible() // it stays selected in #help
+})

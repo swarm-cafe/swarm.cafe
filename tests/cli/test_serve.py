@@ -1,8 +1,11 @@
 """`serve`: how it starts, stops and goes on."""
 
+import getpass
+import http.client
 import os
 import platform
 import signal
+import socket
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -11,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from checks import stamp
+from swarm_cafe import packaged
 from tests.repo.conftest import Project
 from tests.support.commands import Commands, Machine, ctrl_c, read_until
 from tests.support.swarms import HAND_IN, SwarmUnderTest, swarm, team
@@ -58,6 +62,68 @@ def test_serve_reports_everything_before_any_work(tmp_path: Path, project: Proje
         said = swarmcafe("serve", when={f"task {task}: Ada starts": ctrl_c})
         assert said.code == 0 and f"task {task}: Ada starts" in said.out
         there.restart()
+
+
+def with_port(swarmcafe: Commands, port: int) -> Path:
+    file = swarmcafe.home().shared
+    file.write_text(f"{file.read_text()}port: {port}\n")
+    return file
+
+
+def free_port() -> int:
+    with socket.create_server(("127.0.0.1", 0)) as there:
+        return there.getsockname()[1]
+
+
+@pytest.mark.rule("R1.2-2")
+def test_serve_prints_the_address_of_the_website(ready: Commands, monkeypatch: pytest.MonkeyPatch):
+    """Once it answers, which is before any project has started."""
+    port = free_port()
+    with_port(ready, port)
+    asked: list[int] = []
+
+    def ask() -> None:
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+        connection.request("GET", "/live?page=/help", headers={"Host": f"localhost:{port}"})
+        asked.append(connection.getresponse().status)
+        connection.close()
+
+    monkeypatch.delenv("SSH_CONNECTION", raising=False)
+    said = ready("serve", when={"The website is at": ask, "is running": ctrl_c})
+    assert said.code == 0 and asked == [200]
+    lines = said.out.splitlines()
+    website = lines.index(f"The website is at http://localhost:{port}")
+    assert website < lines.index("The swarm default is running.") and "ssh" not in said.out
+    with pytest.raises(OSError):
+        ask()
+
+    monkeypatch.setenv("SSH_CONNECTION", "10.0.0.2 50000 10.0.0.1 22")
+    said = ready("serve", when={"is running": ctrl_c})
+    who = f"{getpass.getuser()}@{platform.node()}"
+    how = f"ssh -N -L {port}:localhost:{port} {who}, then open the same address there"
+    assert f"From your own machine: {how}" in said.out.splitlines()
+
+
+@pytest.mark.rule("R1.1-5")
+def test_without_a_built_website_it_refuses_before_any_work(ready: Commands, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(packaged, "PACKAGED", ready.root / "built")
+    monkeypatch.setattr(packaged, "CHECKOUT", ready.root)
+    ready.site = None
+    said = ready("serve")
+    assert (said.code, said.out, said.err) == (1, "", "The website isn't built. Run `just build` first\n")
+    assert ready.machine().jobs == [] and not ready.home().shared_database.exists()
+
+
+@pytest.mark.rule("R1.2-1")
+def test_a_port_in_use_is_reported_before_any_work(ready: Commands):
+    with socket.create_server(("127.0.0.1", 0)) as other:
+        port = other.getsockname()[1]
+        file = with_port(ready, port)
+        said = ready("serve")
+    how = f'Set another one in {file}, as "port: <number>"'
+    assert (said.code, said.err) == (1, f"port: {port} is in use by another program. {how}\n")
+    assert "The website is at" not in said.out and "starts" not in said.out
+    assert ready.machine().jobs == [] and not ready.project().database.exists()
 
 
 @pytest.mark.rule("R1.2-3")

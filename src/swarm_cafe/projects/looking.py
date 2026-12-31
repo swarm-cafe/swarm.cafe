@@ -11,7 +11,7 @@ from pathlib import Path
 
 from swarm_cafe.connectors.github_api import ADDRESS
 from swarm_cafe.connectors.github_token import LacksRights, is_github
-from swarm_cafe.connectors.merge_requests import Needs, Refused, SignInRefused, Unreachable
+from swarm_cafe.connectors.merge_requests import Needs, Refused, SignInRefused, SignInsDamaged, Unreachable
 from swarm_cafe.home import Damaged, Home, ProjectHome
 from swarm_cafe.projects.adding import Asked, CannotBe, Network, Reach, look_at
 from swarm_cafe.projects.settings import settings_of, shared_of
@@ -226,12 +226,14 @@ class Looks:
         try:
             if not any(is_github(name) for name in self._home.sign_ins()):
                 how = f"Run `swarmcafe login github{self._home.option}`"
-                none = SignInRefused(f"there is no sign-in for GitHub. {how}")
+                wrong = "there is no sign-in for GitHub"
+                none = SignInRefused(f"{wrong}. {how}", on_the_website=wrong)
                 return Look(about, [f"{about}: there is none. {how}"], trouble=none, where=GITHUB)
             there.tokens.try_it(there.repository)
             return Look(about, [], "it works")
         except Damaged as damaged:
-            return Look(about, [f"{about}: {damaged}"], trouble=SignInRefused(str(damaged)), where=GITHUB)
+            trouble = SignInsDamaged(str(damaged), on_the_website=damaged.on_the_website)
+            return Look(about, [f"{about}: {damaged}"], trouble=trouble, where=GITHUB)
         except LacksRights as lacks:  # nobody would notice before something is pushed
             if not lacks.everywhere:
                 return Look(about, [f"{about}: {lacks}"], outside=True)

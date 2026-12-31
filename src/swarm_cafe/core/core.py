@@ -401,11 +401,11 @@ class Core:
 
     # ---- what you have to know --------------------------------------------------------------------------------------
 
-    def told(self, option: str = "") -> list[Told]:
-        """What you have to know now. `option`: what a command needs to be about this project."""
+    def told(self, pages: str = "") -> list[Told]:
+        """What you have to know now. `pages`: the address of the project's pages on the website."""
         with self._store.transaction() as con:
             stopped = waking.stopped(con, self.chat.team)
-            return told.told(con, self._machines, self._refused, option, self.chat.team, stopped)
+            return told.told(con, self._machines, self._refused, pages, self.chat.team, stopped)
 
     def next_try(self, *, question: int) -> NextTry:
         """Of a model that has to decide this, after runs that failed."""

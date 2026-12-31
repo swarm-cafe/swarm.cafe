@@ -1793,7 +1793,7 @@ def waits(running: Running, command: str | None) -> tuple[int, int]:
 def test_you_are_told_what_a_wait_is_for_and_your_word_ends_it(running: Running, command: str | None):
     epic, wait = waits(running, command)
     (text,) = told(running, wait)
-    assert "Published" in text and f'write "#{wait}"' in text
+    assert "Published" in text and f"When it's there, say so in #{wait}." in text
     assert ("curl registry" in text) == (command is not None)
     (key,) = [one.key for one in running.core.told() if one.place == Place(ticket=wait)]
     says(running, wait, "It's there")

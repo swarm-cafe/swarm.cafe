@@ -1,0 +1,6 @@
+.select { position: relative; display: inline-flex; align-items: center; min-width: 0; }
+.select select { max-width: 100%; height: 30px; padding: 0 28px 0 10px; appearance: none; overflow: hidden; border: 1px solid var(--card-border-hover); border-radius: 7px; background: var(--card-chosen); color: var(--fg); font: inherit; font-size: 13px; font-weight: 500; text-overflow: ellipsis; cursor: pointer; }
+.select select:hover:enabled { background: var(--menu-hover); }
+.select select:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.select select:disabled { opacity: .5; cursor: default; }
+.select .icon { position: absolute; right: 8px; width: 14px; height: 14px; opacity: .6; pointer-events: none; }

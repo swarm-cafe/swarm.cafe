@@ -1,4 +1,4 @@
-"""`#help` and its assistant, with a scripted agent. You write there as `swarmcafe chat` does."""
+"""`#help` and its assistant, with a scripted agent."""
 
 import json
 import os
@@ -13,11 +13,11 @@ from swarm_cafe.chat import search
 from swarm_cafe.chat.chat import Place
 from swarm_cafe.connectors.merge_requests import Needs
 from swarm_cafe.core.inputs import NotAllowed
+from swarm_cafe.packaged import docs
 from swarm_cafe.projects.help import leave
 from swarm_cafe.projects.projects import Projects
 from swarm_cafe.projects.secrets import looks_like_a_secret
 from swarm_cafe.projects.store import Refusal
-from swarm_cafe.runner.roles.assistant import DOCS
 from swarm_cafe.settings import Repository
 from tests.repo.conftest import Project
 from tests.support.projects import Together, running, together
@@ -103,12 +103,12 @@ def test_without_an_account_code_answers(tmp_path: Path):
     with running(there):
         there.until(lambda: there.told())
         (told,) = there.told()
-        assert "`swarmcafe login scripted`" in told
+        assert "Sign in under Settings, Accounts" in told
         message = there.asks("What is an epic?")
         there.until(lambda: len(there.thread(message)) == 2)
         assert there.thread(message)[1][0] == "assistant"
         assert "no account is connected" in there.thread(message)[1][1]
-        assert "`swarmcafe login scripted`" in there.thread(message)[1][1]
+        assert "Settings, Accounts" in there.thread(message)[1][1]
         assert there.machine(None).begun == []  # no agent was started
         there.restart()
         there.tick()
@@ -140,7 +140,7 @@ def test_an_account_that_is_used_up(alone: Together):
 @pytest.mark.rule("R2.1-10")
 def test_a_token_is_never_passed_on(alone: Together):
     said = answered(alone, f"Use this one please: {TOKEN} for claude")
-    assert "Replace it" in said and "`swarmcafe login" in said
+    assert "Replace it" in said and "Settings, Accounts" in said
     assert answered(alone, "What did I say?") == "Fine"
     for file in alone.home.root.rglob("*"):
         if file.is_file():
@@ -243,7 +243,7 @@ def test_it_knows_which_accounts_cannot_be_used(tmp_path: Path, reason: str):
         there.until(lambda: len(there.told()) == 3)  # beside what you asked, and its answer
         for says in ("Two", "Three"):
             said = accounts(says)
-            assert f"- other: {reason} since " in said and "swarmcafe login other" in said
+            assert f"- other: {reason} since " in said and "Settings, Accounts" in said
             assert "- scripted: connected" in said
             there.restart()
         there.home.save_sign_in("other", "a new one")
@@ -378,8 +378,8 @@ def test_it_sees_no_code_and_no_chat_of_a_project(there: Together):
     own = there.home.folder
     seen = [mount for mount in room.mounts if mount.source.is_relative_to(own / "projects")]
     assert seen == [] and own / "settings" not in [mount.source for mount in room.mounts]
-    docs = [mount for mount in room.mounts if not mount.source.is_relative_to(own)]
-    assert [(mount.source, mount.writable) for mount in docs] == [(one, False) for one in DOCS]
+    seen = [mount for mount in room.mounts if not mount.source.is_relative_to(own)]
+    assert [(mount.source, mount.writable) for mount in seen] == [(one, False) for one in docs()]
     assert "elvet" not in requests(there)
 
 

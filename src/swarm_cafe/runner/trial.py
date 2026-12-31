@@ -15,14 +15,21 @@ REQUEST = "Reply with OK"
 
 
 def trial(
-    provider: Provider, secret: str, folder: Path, tools: Tools, containers: Containers, clock: Callable[[], datetime]
+    provider: Provider,
+    secret: str,
+    folder: Path,
+    tools: Tools,
+    containers: Containers,
+    clock: Callable[[], datetime],
+    stop: Event | None = None,
 ) -> Trouble | None:
-    """None: it works. Raises `ContainersFailed` and `BuildFailed`. What is said about it is kept in `folder`."""
+    """None: it works. `stop`: nobody needs to know it any more. Raises `ContainersFailed` and `BuildFailed`. What is
+    said about it is kept in `folder`."""
     name = f"auth-{secrets.token_hex(4)}"
     packages, _ = package_folders(folder / "cache", tools)
     container = containers.begin(name, folder / name, packages, containers.build(tools))
     try:
-        there = (folder / "cache", tools, container, folder / f"{name}.ndjson", clock, Event())
+        there = (folder / "cache", tools, container, folder / f"{name}.ndjson", clock, stop or Event())
         said = ask_model(REQUEST, name, provider.cheapest, provider, secret, *there)
     finally:
         container.stop()

@@ -5,7 +5,8 @@ import os
 import re
 import shutil
 import tempfile
-from collections.abc import Collection, Mapping
+import threading
+from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import cast
 
@@ -13,6 +14,7 @@ from swarm_cafe.settings import SHARED
 
 _NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 _SLOTS = "slots"
+_SAVING = threading.Lock()  # two sign-ins can end at the same time, and each saves the file with all of them
 
 
 class BadName(Exception):
@@ -21,6 +23,11 @@ class BadName(Exception):
 
 class Damaged(Exception):
     """The file with the sign-ins can't be read. What is in it is never said."""
+
+    def __init__(self, text: str, on_the_website: str):
+        """`on_the_website`: the same without a command, for whoever signs in there."""
+        super().__init__(text)
+        self.on_the_website = on_the_website
 
 
 def remove_folder(there: Path) -> None:
@@ -101,7 +108,7 @@ class Home:
 
     @property
     def help_letters(self) -> Path:
-        """What you wrote there with a command, as long as the swarm hasn't taken it in."""
+        """What you wrote there, as long as the swarm hasn't taken it in."""
         return self.help / "chat"
 
     @property
@@ -111,7 +118,7 @@ class Home:
 
     @property
     def orders(self) -> Path:
-        """What you asked for with a command, such as another project, as long as the swarm hasn't done it."""
+        """What you asked for, such as another project, as long as the swarm hasn't done it."""
         return self.folder / "orders"
 
     @property
@@ -156,11 +163,31 @@ class Home:
         return self.sign_ins().get(provider)
 
     def save_sign_in(self, provider: str, secret: str) -> None:
-        others = {name: there for name, there in self.sign_ins().items() if name != provider}
-        self._save_sign_ins({**others, provider: secret})
+        with _SAVING:
+            others = {name: there for name, there in self.sign_ins().items() if name != provider}
+            self._save_sign_ins({**others, provider: secret})
+
+    def change_sign_in(self, provider: str, how: Callable[[str], str]) -> bool:
+        """It's the last one then. False: it was removed meanwhile, so nothing is saved."""
+        with _SAVING:
+            if (secret := (there := self.sign_ins()).pop(provider, None)) is None:
+                return False
+            self._save_sign_ins({**there, provider: how(secret)})
+            return True
+
+    def copy_sign_in(self, provider: str, secret: str, to: str) -> bool:
+        """Saves it under that name too, as the last one. False: this isn't that of `provider` any more, so nothing is
+        saved."""
+        with _SAVING:
+            if (there := self.sign_ins()).get(provider) != secret:
+                return False
+            there.pop(to, None)
+            self._save_sign_ins({**there, to: secret})
+            return True
 
     def remove_sign_ins(self, names: Collection[str]) -> None:
-        self._save_sign_ins({name: there for name, there in self.sign_ins().items() if name not in names})
+        with _SAVING:
+            self._save_sign_ins({name: there for name, there in self.sign_ins().items() if name not in names})
 
     def _save_sign_ins(self, there: Mapping[str, str]) -> None:
         write_whole(self._secrets, json.dumps(there, indent=2) + "\n", 0o600)
@@ -190,8 +217,8 @@ class Home:
             sign_ins = {name: secret for name, secret in there.items() if isinstance(secret, str)}
             if len(sign_ins) == len(there):
                 return sign_ins
-        again = f"Remove it, and sign in again with `swarmcafe login <provider>{self.option}`"
-        raise Damaged(f"{self._secrets} is damaged. {again}")
+        again = f"{self._secrets} is damaged. Remove it, and sign in again with"
+        raise Damaged(f"{again} `swarmcafe login <provider>{self.option}`", f"{again} each account")
 
 
 class ProjectHome:
@@ -218,11 +245,6 @@ class ProjectHome:
     @property
     def option(self) -> str:
         return self.of.option
-
-    @property
-    def its_option(self) -> str:
-        """What `chat` and `tickets` need to be about this project."""
-        return f"{self.option} --project {self.name}"
 
     @property
     def slots(self) -> Path:
@@ -311,7 +333,7 @@ class ProjectHome:
 
     @property
     def chat(self) -> Path:
-        """What you wrote in the chat with a command, as long as the swarm hasn't taken it in."""
+        """What you wrote in the chat, as long as the swarm hasn't taken it in."""
         return self.folder / "chat"
 
     @property
@@ -374,6 +396,11 @@ class ImportHome(ProjectHome):
     def last(self) -> Path:
         """What the import found when that couldn't be saved, since the settings were changed meanwhile."""
         return self.folder / "last.json"
+
+    @property
+    def reached(self) -> Path:
+        """How far the import is, for its page."""
+        return self.folder / "reached.json"
 
     @property
     def known(self) -> Path:

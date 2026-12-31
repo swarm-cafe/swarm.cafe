@@ -50,6 +50,7 @@ class DocTransition:
 
 @dataclass(frozen=True)
 class DocState:
+    meaning: str  # the first paragraph
     assumptions: list[str]
 
 
@@ -143,10 +144,13 @@ def _machine(level: Level, sections: dict[str, _Section]) -> DocMachine:
         for name, section in sections.items()
         if re.fullmatch(rf"{title}: [a-z_]+", name)
     }
+    meanings: dict[str, str] = {}
     for state, section in states.items():
         others = ("- ", "Priority: ", "Always true here", "Leaves behind")
-        if all(block.startswith(others) for block in section.blocks()):
+        meaning = next((block for block in section.blocks() if not block.startswith(others)), None)
+        if meaning is None:
             raise DocumentError(f"{level}: nothing says what {state} is for")
+        meanings[state] = meaning
     definitions = _definitions(title, sections)
     own = [_own(level, state, row, definitions) for state, section in states.items() for row in section.rows()]
     _same_as_the_diagram(level, own, sections.get(title), set(states))
@@ -176,7 +180,10 @@ def _machine(level: Level, sections: dict[str, _Section]) -> DocMachine:
             pairs += [(a, b) for a, b in more if (b, a) not in pairs or b in everywhere]
         priorities[state] = list(dict.fromkeys(pairs))
     return DocMachine(
-        {state: DocState([name for name, _ in _declared(section)]) for state, section in states.items()},
+        {
+            state: DocState(meanings[state], [name for name, _ in _declared(section)])
+            for state, section in states.items()
+        },
         transitions,
         priorities,
     )

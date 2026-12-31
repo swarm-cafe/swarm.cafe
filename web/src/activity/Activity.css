@@ -1,0 +1,12 @@
+.activity-head .title { flex: none; }
+.activity { flex: 1; min-height: 0; overflow-y: auto; }
+.activity .nothing { padding: 40px 20px; text-align: center; }
+.activity .more { display: block; width: 100%; padding: 12px; color: var(--link); font-size: 14px; }
+.activity .more:hover { background: var(--hover); }
+.nothing-opened { display: none; }
+
+/* here the list is the narrow part, and what is opened has the rest */
+@container frame (min-width: 1000px) {
+  .frame main:has(> .activity) + aside { width: calc(100cqw - 660px); border-left: 1px solid var(--border); }
+  .nothing-opened { display: grid; place-items: center; padding: 20px; background: var(--bg); color: var(--muted); text-align: center; }
+}

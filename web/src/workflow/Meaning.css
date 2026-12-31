@@ -1,0 +1,18 @@
+.meaning { flex: none; width: 320px; padding: 18px 20px 24px; border-left: 1px solid var(--border); overflow: auto; font-size: 14px; overflow-wrap: anywhere; }
+.meaning h2 { display: flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 600; }
+.meaning h2 .state-symbol { width: 18px; height: 18px; }
+.meaning h2 + p { margin-top: 8px; }
+.meaning .muted { color: var(--muted); }
+.meaning .here { margin-top: 18px; font-size: 13px; }
+.meaning b { font-weight: 600; }
+.meaning h3 { margin: 22px 0 8px; font-size: 13px; font-weight: 600; }
+.meaning code { font-size: 12.5px; }
+.meaning .lines { overflow: hidden; border: 1px solid var(--card-border); border-radius: 8px; background: var(--card-bg); }
+.meaning details + details { border-top: 1px solid var(--card-border); }
+.meaning summary { display: flex; align-items: center; gap: 9px; min-height: 38px; padding: 6px 12px; font-size: 13.5px; list-style: none; cursor: pointer; }
+.meaning summary::-webkit-details-marker { display: none; }
+.meaning summary:hover { background: var(--card-chosen); }
+.meaning summary .what { flex: 1; }
+.meaning summary .muted { font-size: 12.5px; }
+.meaning ul { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 2px 12px 12px 35px; font-size: 13px; list-style: none; }
+.meaning li p { margin-top: 2px; color: var(--muted); }

@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
-# The build, no tests: the Python package, in dist/, and the website. Pass or fail is the exit code.
+# The build, no tests: the Python package with the website in it, in dist/, and the Storybook and the review page. Pass or
+# fail is the exit code.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 unset UV_PROJECT_ENVIRONMENT VIRTUAL_ENV # omc's own environment, which uv would replace with the project's
-uv build
-exec uv run --frozen python -m website build
+# only for the package: a checkout uses its own documents and .cache/website/site
+trap 'rm -rf src/swarm_cafe/website/built' EXIT
+uv run --frozen python -m website package
+uv build --clear
+uv run --frozen python -m website packed dist/*.whl
+uv run --frozen python -m website build

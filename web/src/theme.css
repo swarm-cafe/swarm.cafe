@@ -6,7 +6,7 @@
   --sb-bg: #111214; --sb-fg: #d1d2d3; --sb-muted: #8b8d91; --sb-hover: #1d1f22; --sb-active: #2d6cdf; --sb-active-fg: #fff; --sb-border: #24262a;
 
   /* everything else */
-  --bg: #1a1d21; --bg-2: #222529; --fg: #e8e8e8; --muted: #9a9b9e; --border: #2e3136; --hover: #222529;
+  --bg: #1a1d21; --bg-2: #222529; --fg: #e8e8e8; --muted: #9a9b9e; --border: #2e3136; --hover: #222529; --box-border: #565856;
   --accent: #2d9f6f; --accent-fg: #fff; --link: #5aa9ff;
   --shadow: 0 1px 3px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.4);
 
@@ -23,7 +23,30 @@
   --away: #7d7d7d; --working: #2bac76;
   --backdrop: rgba(0,0,0,.45); --shadow-over: 0 20px 60px rgba(0,0,0,.35); --shadow-card: 0 1px 2px rgba(0,0,0,.04);
 
-  /* the states of a ticket */
-  --st-none: #8b8d91; --st-ready: #3b82f6; --st-blocked: #dc2626; --st-in-progress: #d97706; --st-code-review: #a855f7;
-  --st-qa-review: #db2777; --st-release: #0891b2; --st-done: #16a34a;
+  /* the chat's font: other fonts have some emoji too, but without colours */
+  --chat-font: Inter, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+
+  /* menus */
+  --menu-bg: #25282d; --menu-border: #383b41; --menu-hover: #32363c; --menu-shadow: 0 16px 40px rgba(0,0,0,.55);
+
+  /* the small pictures of people and projects */
+  --av-you: linear-gradient(135deg, #f0913a, #d9534f);
+  --av-0: linear-gradient(135deg, #2bac76, #1b7a53); --av-1: linear-gradient(135deg, #a855f7, #7434b5);
+  --av-2: linear-gradient(135deg, #e8628a, #b13a60); --av-3: linear-gradient(135deg, #5b6ee1, #3a48b0);
+  --av-4: linear-gradient(135deg, #0891b2, #066a83); --av-5: linear-gradient(135deg, #2d6cdf, #1f4da3);
+  --av-6: linear-gradient(135deg, #a8642a, #7a4519); --av-7: linear-gradient(135deg, #64748b, #434f61);
+
+  /* the board */
+  --column-bg: #16181b; --card-bg: #212429; --card-border: #2b2e33; --card-border-hover: #43474f; --card-chosen: #2b2f35; --card-rest: #383c43;
+
+  /* the settings */
+  --toggle: #454a52; --toggle-on: #2d6cdf; --toggle-knob: #fff;
+
+  /* the states of a ticket, and what is within the filled ones */
+  --st-backlog: #8b8d91; --st-ready: #c9cacd; --st-blocked: #e5484d; --st-in-progress: #e2a336; --st-product-review: #a855f7;
+  --st-code-review: #8b7cf6; --st-qa-review: #db5fa0; --st-ci: #3b9eff; --st-release: #22b8cf; --st-done: #5e6ad2; --st-cancelled: #74777c;
+  --st-sign: #fff;
+
+  /* the drawing of the workflow */
+  --wf-line: #5a5f68; --wf-way: #2bac76; --wf-selected: #4c8dff; --wf-dots: #2a2e34;
 }

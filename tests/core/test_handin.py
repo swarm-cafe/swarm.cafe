@@ -992,7 +992,7 @@ def test_merged_by_hand_cancels_what_is_open(running: Running):
     ]
     told = said(running, "is merged into main")
     assert "Ben" in told and "hadn't passed CI" in told
-    assert f"story {open_}" in told and f"task {ready}" in told
+    assert f"story #{open_}" in told and f"task #{ready}" in told
     assert f"story {done}" not in told and f"task {merging}" not in told
     refused(running, "is done", MrMergedByHand, epic, by="Ben", commit="m9", passed_ci=False)
     refused(running, "is done", MrInterfered, epic, **PUSHED)

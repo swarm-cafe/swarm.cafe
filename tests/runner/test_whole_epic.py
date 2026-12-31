@@ -138,7 +138,7 @@ def test_a_merge_right_before_a_kill_is_still_said_once(running_swarm: SwarmUnde
     for _ in range(3):
         there.restart()
         until_quiet(there)
-        assert len([line for line in there.says if line.startswith(f"for you: epic {epic}, ")]) == 1
+        assert len([line for line in there.says if line.startswith(f"for you: epic #{epic}, ")]) == 1
         there.close()
     there.restart()
 

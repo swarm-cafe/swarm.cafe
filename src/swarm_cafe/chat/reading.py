@@ -41,13 +41,7 @@ class Message:
     used_as: UsedAs | None = None  # what a ticket waited for
     used_for: int | None = None  # that ticket. It can be one below the epic that the message is on
     news: int | None = None  # the number of the news it's from, when it was asked on the epic's merge request
-
-
-@dataclass(frozen=True)
-class Thread:
-    first: Message
-    last: Message  # the first one again when nobody has answered
-    answers: int
+    run: int | None = None  # the one that wrote it
 
 
 def place_of(con: sqlite3.Connection, message: int) -> Place | None:
@@ -70,23 +64,52 @@ def written_on(con: sqlite3.Connection, ticket: int, after: int, reader: str) ->
     return _messages(con, "WHERE m.ticket = ? AND m.id > ? AND m.author <> ? AND m.told IS NULL", ticket, after, reader)
 
 
-def threads(con: sqlite3.Connection, channel: str, last: int) -> list[Thread]:
-    """The ones where somebody wrote last, the latest first."""
-    query = """SELECT thread, max(id), count(*) - 1 FROM chat_message WHERE channel = ?
-      GROUP BY thread ORDER BY max(id) DESC LIMIT ?"""
-    there = [tuple(row) for row in con.execute(query, (channel, last))]
-    found = by_number(con, [number for first, latest, _ in there for number in (first, latest)])
-    return [Thread(found[first], found[latest], answers) for first, latest, answers in there]
+@dataclass(frozen=True)
+class Replies:
+    """To the first message of a thread."""
+
+    count: int
+    last: datetime
+    who: tuple[str, ...]  # whoever wrote last first
 
 
-def new_for_you(con: sqlite3.Connection) -> list[Message]:
-    """What others wrote behind the point up to which you have read, in every channel and on every ticket."""
-    return _messages(
-        con,
-        """LEFT JOIN chat_seen s ON s.thread = m.thread OR s.ticket = m.ticket
-          WHERE m.author <> ? AND m.id > coalesce(s.until, 0)""",
-        HUMAN,
-    )
+def beginnings(con: sqlite3.Connection, channel: str, most: int, before: int | None) -> tuple[list[Message], bool]:
+    """The messages that begin the latest threads of a channel, the first one first, and whether there are older ones.
+    `before`: it's so many more than those from this one on."""
+    older = "FROM chat_message WHERE channel = ? AND id = thread AND id < ?"
+    end = _LAST if before is None else before
+    query = f"SELECT min(id) FROM (SELECT id {older} ORDER BY id DESC LIMIT ?)"
+    first = con.execute(query, (channel, end, most)).fetchone()[0]
+    first = end if first is None else first
+    more = con.execute(f"SELECT 1 {older} LIMIT 1", (channel, first)).fetchone() is not None
+    return _messages(con, "WHERE m.channel = ? AND m.id = m.thread AND m.id >= ?", channel, first), more
+
+
+def replies(con: sqlite3.Connection, threads: list[int]) -> dict[int, Replies]:
+    """Of those that have some."""
+    query = f"""SELECT m.thread, m.author, count(*), max(m.id) AS latest, v.at FROM chat_message m
+      JOIN event v ON v.id = m.id WHERE m.thread {_IN} AND m.id <> m.thread
+      GROUP BY m.thread, m.author ORDER BY latest DESC"""
+    found: dict[int, Replies] = {}
+    for thread, author, count, _, at in con.execute(query, (json.dumps(threads),)):  # `at` is that of the latest one
+        known = found.get(thread, Replies(0, datetime.fromisoformat(at), ()))
+        found[thread] = Replies(known.count + count, known.last, (*known.who, author))
+    return found
+
+
+def unread(con: sqlite3.Connection) -> list[tuple[str, int, int]]:
+    """The channel, the thread and the number of each message in a channel that others wrote and you haven't
+    read."""
+    query = """SELECT m.channel, m.thread, m.id FROM chat_message m LEFT JOIN chat_seen s ON s.thread = m.thread
+      WHERE m.channel IS NOT NULL AND m.author <> ? AND m.id > coalesce(s.until, 0) ORDER BY m.id"""
+    return [(channel, thread, message) for channel, thread, message in con.execute(query, (HUMAN,))]
+
+
+def answering(con: sqlite3.Connection, thread: int) -> list[tuple[str, int]]:
+    """Who is working on an answer in this thread now, each with the number of the run."""
+    query = """SELECT h.employee, h.run FROM chat_holds h JOIN run r ON r.id = h.run
+      WHERE h.place = ? AND r.ended IS NULL ORDER BY h.run"""
+    return [(employee, run) for employee, run in con.execute(query, (thread,))]
 
 
 def linked_epics(con: sqlite3.Connection, place: Place) -> list[int]:
@@ -117,6 +140,7 @@ def by_number(con: sqlite3.Connection, numbers: list[int]) -> dict[int, Message]
     return {message.id: message for message in _messages(con, which, json.dumps(numbers))}
 
 
+_LAST = 2**63 - 1  # no message has this number
 _IN = "IN (SELECT value FROM json_each(?))"  # there can be more numbers than a query may have values
 
 
@@ -148,6 +172,7 @@ def _messages(con: sqlite3.Connection, which: str, *values: object) -> list[Mess
             used_as=row["used_as"],
             used_for=row["used_for"],
             news=row["news"],
+            run=row["run"],
         )
         for row in rows
     ]

@@ -160,4 +160,20 @@ def test_what_is_read_is_a_message_that_is_there(talk: Talk):
     for until in (other, 999):
         said = refused(talk, Seen("refused", Place("dev", thread), until))
         assert said == f"message {until} isn't in thread {thread} of #dev"
-    assert refused(talk, Seen("refused", Place("dev"), thread)) == "only a thread or a ticket is read up to a message"
+    assert (
+        refused(talk, Seen("refused", Place(), thread))
+        == "only a channel, a thread or a ticket is read up to a message"
+    )
+
+
+def test_reading_a_channel_counts_for_what_begins_its_threads(talk: Talk):
+    """Not for the replies in them, and never backwards."""
+    first, second = talk.says(ADA, "#dev", "One"), talk.says(ADA, "#dev", "Two")
+    reply, other = talk.says(ADA, first, "A reply"), talk.says(ADA, "#general", "Elsewhere")
+    talk.seen("#dev", first)
+    assert talk.new() == [second, reply, other]
+    talk.seen("#dev", second)
+    assert talk.new() == [reply, other]
+    talk.seen(first, reply)
+    talk.seen("#dev", second)
+    assert talk.new() == [other]

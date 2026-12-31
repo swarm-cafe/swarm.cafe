@@ -17,6 +17,7 @@ from swarm_cafe.chat.chat import Place, Post
 from swarm_cafe.chat.team import HELP, HUMAN
 from swarm_cafe.home import Home
 from swarm_cafe.projects.adding import Asked, CanBeAdded, try_out
+from swarm_cafe.projects.commands import Yours
 from swarm_cafe.projects.help import leave
 from swarm_cafe.projects.looking import Looks
 from swarm_cafe.projects.projects import Projects, ProjectShown
@@ -26,6 +27,7 @@ from swarm_cafe.runner.machine import machine_of
 from swarm_cafe.runner.swarm import WAIT
 from swarm_cafe.settings import Repository
 from swarm_cafe.store.db import take_lock
+from swarm_cafe.website.changes import Changes
 from tests.repo.conftest import Project
 from tests.support.containers import Local
 from tests.support.gates import Clock
@@ -67,6 +69,7 @@ class Together:
     projects: dict[str, Project] = field(default_factory=dict[str, Project])
     works: bool = False
     github: str = "http://127.0.0.1:9"  # nobody is there
+    changes: Changes = field(default_factory=Changes)
 
     @property
     def home(self) -> Home:
@@ -98,11 +101,12 @@ class Together:
             configure(home, None)
         self.lock = take_lock(home.shared_database, "")
         take_over(home, self.clock(), "", self.says.append)
-        self.shared = shared_store(home, self.lock, self.clock, self.says.append)
+        changed = self.changes.changed
+        self.shared = shared_store(home, self.lock, self.clock, self.says.append, on_commit=changed)
         providers = scripted(home.project("agents"))
         looks = Looks(home, providers, self.clock, self.says.append, self.github)
         given = (lambda _, project: self.machine(project), providers, self.clock, self.says.append, looks)
-        self.outer = WithScripted(home, self.shared, *given)
+        self.outer = WithScripted(home, self.shared, *given, changed=changed)
         self.outer.recover()
         if settled:
             self.settle()
@@ -118,6 +122,11 @@ class Together:
         self.outer.stop()
         self.shared.close()
         self.lock.close()
+
+    def yours(self) -> Yours:
+        """What you can do with your projects. It only leaves orders, so it also works while no swarm runs."""
+        providers = scripted(self.home.project("agents"))
+        return Yours(self.home, Looks(self.home, providers, self.clock, self.says.append, self.github))
 
     def restart(self) -> None:
         self.close()
@@ -165,7 +174,7 @@ class Together:
         return Post(uuid.uuid4().hex, author, Place(HELP, thread), text)
 
     def asks(self, text: str, thread: int | None = None) -> int:
-        """What you write in `#help`, as a command does it. Gives back its number, once it's there."""
+        """What you write in `#help`. Gives back its number, once it's there."""
         given = self.post(text, thread)
         leave(self.home, given)
 

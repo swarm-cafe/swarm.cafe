@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "draw", ".storybook", "vite.config.ts", "playwright.config.ts"]
+  "include": ["src", "draw", "whole", ".storybook", "vite.config.ts", "playwright.config.ts", "whole.config.ts"]
 }

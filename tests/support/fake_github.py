@@ -7,6 +7,7 @@ misses something.
 import hashlib
 import json
 import re
+import socket
 import threading
 import time
 from collections.abc import Callable
@@ -38,6 +39,12 @@ BUSY = "This workflow is already running"
 NOTHING_FAILED = "This workflow run cannot be retried"
 WENT_WRONG = "Something went wrong while executing your query. Please include `AD0A:4A38` when reporting this issue."
 DECISIVE = ("APPROVED", "CHANGES_REQUESTED")
+
+
+def nowhere() -> str:
+    """An address where no GitHub answers."""
+    with socket.create_server(("127.0.0.1", 0)) as there:
+        return f"http://127.0.0.1:{there.getsockname()[1]}"
 
 
 class Answer(Exception):
@@ -946,6 +953,8 @@ class FakeGitHub:
                 elif found := re.fullmatch(rf"/repos/{self.repository}/actions/jobs/(\d+)/logs", there.path):
                     status, body = 302, None
                     headers["Location"] = f"{self.url}/logs/{found[1]}"
+                elif (http.command, there.path) == ("GET", "/user"):  # whose token that is
+                    status, body = 200, self._user(self.me)
                 else:
                     body = self._answer(http.command, there.path, asked, json.loads(text or b"{}"))
                     status = 201 if http.command == "POST" and there.path != "/graphql" else 200

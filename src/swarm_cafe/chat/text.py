@@ -1,4 +1,4 @@
-"""Finds the tags and references in a message. What is in code is neither."""
+"""Finds the tags and references in a message, where what is in code is neither, and makes an extract readable."""
 
 import re
 import unicodedata
@@ -17,10 +17,20 @@ _INLINE = re.compile(r"(?<!`)(`+)(?!`)(?:(?!\n\s*\n).)+?(?<!`)\1(?!`)", re.DOTAL
 _TAG = re.compile(r"(?<![\w@/.+-])@(\w+(?:\.?-+\w+)*)")
 _REFERENCE = re.compile(r"(?<![\w#/&])#([0-9]{1,18})(?!\w)")
 
+# a limit on what is between two signs, since looking for the second one takes too long in a text with many of them
+_AT_THE_START = re.compile(r"^[ \t]*(?:```.*|~~~.*|#{1,6} |> ?|[-*+] )", re.MULTILINE)
+_AROUND = re.compile(r"(\*\*|`)(?=\S)(.{1,600}?)(?<=\S)\1")
+
 
 def folded(name: str) -> str:
     """The same for every way to write a name: in upper or lower case, and with ö as one character or as two."""
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", name).casefold())
+
+
+def without_signs(text: str) -> str:
+    """Without the most common signs of its formatting, for an extract on one line."""
+    plain = _AT_THE_START.sub("", text)
+    return _AROUND.sub(r"\2", plain)
 
 
 def tags(text: str) -> list[str]:

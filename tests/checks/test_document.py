@@ -91,6 +91,15 @@ def test_assumptions_are_read():
     assert read.machines["task"].states["blocked"].assumptions == []
 
 
+def test_what_a_state_is_for_is_its_first_paragraph():
+    story = document.read(PATH).machines["story"].states
+    assert story["ready"].meaning == "The story waits for its epic to start."
+    assert story["in_progress"].meaning.startswith(
+        "The dev lead creates the tasks, and the coders build and test them."
+    )
+    assert story["in_progress"].meaning.endswith("only the new tasks.")
+
+
 def test_a_transition_without_a_definition_fails(tmp_path: Path):
     row = "| `code-approved` | qa_review | code | the dev lead has no findings |\n"
     with pytest.raises(document.DocumentError, match="code-approved"):

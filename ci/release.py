@@ -1,5 +1,5 @@
-"""Makes an official release of the commit that is checked out: `python -m ci.release <run number>`, in the release
-workflow.
+"""Makes an official release of the commit that is checked out: `python -m ci.release <run number> <package>`, in the
+release workflow.
 
 Only the standard library, because the workflow runs it without the project's packages.
 """
@@ -10,6 +10,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 VERSION = re.compile(r"v\d{4}\.\d{2}\.\d{2}\.\d+")
 
@@ -37,7 +38,8 @@ def newest(tags: Iterable[str]) -> str | None:
     return max((tag for tag in tags if VERSION.fullmatch(tag)), key=_order, default=None)
 
 
-def release(day: date, number: int, call: Call) -> str:
+def release(day: date, number: int, call: Call, package: Path) -> str:
+    """`package`: what somebody installs, attached to the release."""
     commit = call(["git", "rev-parse", "HEAD"]).strip()
     # a later release counts too: else repeating an old run would make an older commit the latest release
     for tag in call(["git", "tag", "--contains", "HEAD"]).splitlines():
@@ -45,7 +47,7 @@ def release(day: date, number: int, call: Call) -> str:
             raise AlreadyReleased(f"nothing to release: {tag} already contains this commit")
     name = version(day, number)
     # the tag goes to the commit that was tested, even if main has moved since
-    create = ["gh", "release", "create", name, "--target", commit, "--title", f"swarm.cafe {name}"]
+    create = ["gh", "release", "create", name, str(package), "--target", commit, "--title", f"swarm.cafe {name}"]
     before = newest(call(["git", "tag"]).splitlines())
     start = ["--notes-start-tag", before] if before else []
     call([*create, "--generate-notes", *start, "--latest"])
@@ -55,9 +57,10 @@ def release(day: date, number: int, call: Call) -> str:
 def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m ci.release", description="Releases the checked-out commit.")
     parser.add_argument("number", type=int, help="the number of the workflow's run, the last part of the version")
-    number = parser.parse_args(arguments).number
+    parser.add_argument("package", type=Path, help="the wheel that the release carries")
+    given = parser.parse_args(arguments)
     try:
-        print(release(datetime.now(UTC).date(), number, call))
+        print(release(datetime.now(UTC).date(), given.number, call, given.package))
     except AlreadyReleased as reason:
         print(reason)
     return 0

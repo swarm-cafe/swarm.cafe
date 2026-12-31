@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from swarm_cafe.store.db import OtherSchema, Refused, Store, StoreInUse, in_use
+from swarm_cafe.store.db import OtherSchema, Refused, Store, StoreInUse
 from tests.support.world import World, defined_moves, event, take
 
 OPENS = """
@@ -123,20 +123,16 @@ def test_only_the_moves_of_the_last_start_are_defined(tmp_path: Path):
             take(con, epic, "started", "in_progress")
 
 
-def test_whether_it_is_in_use(tmp_path: Path):
-    """Asking neither makes a file nor takes it from who has it."""
+def test_it_is_free_once_whoever_had_it_closes_it(tmp_path: Path):
     path = tmp_path / "swarm.db"
-    assert not in_use(path) and list(tmp_path.iterdir()) == []
     with Store.open(path, holder="the first"):
-        assert in_use(path)
         with pytest.raises(StoreInUse, match="the first"):
             Store.open(path)
-    assert not in_use(path)
     Store.open(path).close()
 
 
 def test_a_look_at_the_lock_keeps_nobody_out(tmp_path: Path):
-    """`in_use` has it for an instant, and somebody can open the database just then."""
+    """Another process can have it for an instant, and somebody can open the database just then."""
     path = tmp_path / "swarm.db"
     Store.open(path).close()
     with Path(f"{path}.lock").open() as looking:

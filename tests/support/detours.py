@@ -1,6 +1,6 @@
 """Whole epics that don't go straight to main: what goes wrong inside of them, and what happens outside meanwhile.
 
-You say each wish and your yes as `swarmcafe chat` does, so everything from there on is the swarm's. What happens
+You say each wish and your yes as the website does, so everything from there on is the swarm's. What happens
 outside is decided anew after each turn, from what is saved and what the project's remote has. So nothing gets lost
 and nothing happens twice when the swarm is killed at any moment, which `killed_everywhere` does.
 """
@@ -446,7 +446,7 @@ WAY = Detour(
 SAID_ON_THE_WAY = [
     ("#product", HUMAN, "A cart"),
     ("#product", "Pam", "It's epic, as you wanted. Do you agree to it?"),
-    ("#product", "Pam", "epic 1, A cart, is merged into main"),
+    ("#product", "Pam", "epic #1, A cart, is merged into main"),
     ("#1", HUMAN, "Yes, like that"),
     ("#1", "Pam", "Fine"),
     ("#2", HUMAN, WITHOUT_PRICES),
@@ -532,7 +532,8 @@ def is_as_it_should_be(there: SwarmUnderTest, detour: Detour) -> None:
     yours = there.all("SELECT text, ticket FROM chat_message WHERE author = ?", HUMAN)
     assert len(yours) == len(set(yours))
     for epic in done:
-        assert len([one for one in there.says if re.match(rf"for you: epic {epic}, .* is merged into main", one)]) == 1
+        merged = re.compile(rf"for you: epic \#{epic}, .* is merged into main")
+        assert len([one for one in there.says if merged.match(one)]) == 1
     assert there.core.chat.sessions() == [] and list(there.home.chat.iterdir()) == []
     left = "SELECT text FROM chat_message WHERE author = ? AND id NOT IN (SELECT message FROM chat_handled)"
     assert there.all(left, HUMAN) == []

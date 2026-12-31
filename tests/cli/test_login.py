@@ -5,6 +5,7 @@ import os
 import shutil
 from collections.abc import Callable, Generator, Mapping
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import pytest
@@ -25,8 +26,8 @@ AGAIN = "Run the same command again"
 class SignsInToClaude(Scripted):
     """Only its agents are scripted."""
 
-    def login(self, show: Callable[[str], None], ask: Callable[[str], str]) -> str:
-        return REAL["claude"].login(show, ask)
+    def login(self, show: Callable[[str], None], ask: Callable[[str], str], stop: Event) -> str:
+        return REAL["claude"].login(show, ask, stop)
 
     def ready_to_login(self) -> None:
         REAL["claude"].ready_to_login()

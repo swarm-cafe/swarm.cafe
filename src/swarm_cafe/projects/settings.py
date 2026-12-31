@@ -1,8 +1,7 @@
 """The files with the settings: `shared.yaml`, and for each project a folder with `project.yaml` and `gates/`."""
 
 import os
-import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -10,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from swarm_cafe.home import Home, ProjectHome, write_whole
+from swarm_cafe.projects.editing import edited
 from swarm_cafe.settings import NAME, PROJECT, SCRIPTS, Gate, Person, Reader, Repository, Settings, Shared, Tools, Wrong
 from swarm_cafe.workflow.types import GATES
 
@@ -121,21 +121,44 @@ def project_text(repositories: Sequence[Repository], author: Person | None = Non
     return "".join(yaml.safe_dump(part, sort_keys=False, allow_unicode=True) for part in (given, who)) + "".join(lines)
 
 
-def with_value(text: str, name: str, value: object) -> str:
-    """The text of a `project.yaml` where this setting is another one. All else stays, also what you wrote there."""
-    said = yaml.safe_dump({name: value}, sort_keys=False, allow_unicode=True)
-    lines = text.splitlines(keepends=True)
-    first = next((at for at, line in enumerate(lines) if re.match(rf"{re.escape(name)}\s*:", line)), None)
-    if first is None:
-        return "".join([said, *lines])
-    # its own lines are further in, or those of a list. A comment after the last one of them is about what comes next
-    last = first + 1
-    for at in range(first + 1, len(lines)):
-        if re.match(r"\s+[^\s#]|-(\s|$)", lines[at]):
-            last = at + 1
-        elif re.match(r"[^\s#]", lines[at]):
-            break
-    return "".join([*lines[:first], said, *lines[last:]])
+type Way = tuple[str | int, ...]  # to a setting, such as `limits`, `coders`, or `employees`, 0, `name`
+
+
+def with_value_at(text: str, path: Way, value: object) -> str:
+    """The text of any of the files where this setting is another one, or one more in a list. All other lines stay, also
+    with your comments. The groups that it's in come with it. Raises `CannotBeEdited`."""
+
+    def put(wanted: Any) -> None:
+        *way, last = path
+        there = wanted
+        for part in way:
+            if isinstance(part, str) and there.get(part) is None:
+                there[part] = {}
+            there = there[part]
+        there[slice(last, last + 1) if isinstance(last, int) else last] = [value] if isinstance(last, int) else value
+
+    return _edited(text, put)
+
+
+def without(text: str, path: Way) -> str:
+    """As `with_value_at`, but this setting isn't in it any more. When it wasn't, nothing changes."""
+
+    def take(there: Any) -> None:
+        *way, last = path
+        try:
+            for part in way:
+                there = there[part]
+            del there[last]
+        except KeyError, IndexError, TypeError:
+            pass
+
+    return _edited(text, take)
+
+
+def _edited(text: str, how: Callable[[Any], None]) -> str:
+    wanted: Any = yaml.safe_load(text) or {}
+    how(wanted)
+    return edited(text, wanted)
 
 
 def repositories_of(repositories: Sequence[Repository]) -> list[dict[str, Any]]:

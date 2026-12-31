@@ -24,14 +24,15 @@ What one of your messages can settle:
   then no session starts at that place, for anybody. Whoever answers is told what was decided, and the ticket's state.
 - After three failed tries of the model the sessions start anyway, and are told that nothing is decided.
 
-Until there is a website, you read and write with `swarmcafe chat --project shop`, whether the swarm runs or not. Without a
-project it's `#help`.
+You read and write on the [website](website.md).
 
-- It reads the database without changing it. What you write, and up to where you have read, it leaves as files in the
-  namespace's folder. The swarm takes them in, in the order they were written, and removes each once it's saved.
-- Each file has an ID, so one that is still there after a crash counts once.
+- While a project runs, what you write is saved at once, or refused with the reason.
+- When a project doesn't run, such as with wrong settings, your messages, your reactions and up to where you have read become files
+  in its folder. The website shows such a message at once, with a note that it's read once the project runs.
+- The project's next start takes the files in, in the order they were written, and removes each once it's saved. Each has an ID, so one
+  that is still there after a crash counts once.
 - What can't be taken is refused before a file is written, by the same rules that the swarm has. When something becomes
-  wrong only later, such as a channel that is gone after a restart, `serve` says it.
+  wrong only later, such as a channel that is gone after a restart, `#help` says it, with the text of your message.
 
 ## 2. Who follows what
 
@@ -192,11 +193,11 @@ employees it's nobody, unless a message clearly needs somebody who isn't tagged.
 - It answers all threads with something new in one session after the other. What it couldn't answer in three tries is told in
   the thread.
 - As long as there is no sign-in for its provider, or that is refused or used up, code answers with a fixed text: what is
-  missing, and the command that puts it right. The assistant answers the message itself once it can. When no provider at all
+  missing, and that you sign in under Settings, Accounts. The assistant answers the message itself once it can. When no provider at all
   is connected, you're told so without asking.
 - A password, a token or a key is taken out of your message before anything of it is written to a file or saved, and
-  `•••` stands there instead. Code answers that, so no model sees it and no record has it: replace it, and sign in with
-  a command. It's found by how the services begin theirs, by the word in front of it, or because it's long and random.
+  `•••` stands there instead. Code answers that, so no model sees it and no record has it: replace it, and sign in
+  under Settings, Accounts. It's found by how the services begin theirs, by the word in front of it, or because it's long and random.
   So it can be missed, and a harmless word can be taken for one.
 
 ## 12. What you're told
@@ -220,12 +221,14 @@ employees it's nobody, unless a message clearly needs somebody who isn't tagged.
 | no account is connected for a provider that work waits for, or the file with the sign-ins is damaged: once for all projects | in `#help` | assistant |
 | the remote of a project can't be reached for 10 minutes, or refuses the sign-in, and when that is over: once for all projects | in `#help` | assistant |
 | no provider is connected, and how to connect one | in `#help` | assistant |
+| something that you wrote while a project didn't run can't be taken in, with its text and the reason | in `#help` | assistant |
 | the project's CI takes longer than 30 minutes | on that ticket | engineering manager |
 | no check has started in the project's CI within 10 minutes, so the suite on your machine is what counts | on the epic | engineering manager |
 | the whole suite runs on your machine for a task instead of in the project's CI, and why | on the task | engineering manager |
 | no model could say who has to wake up | in `#general` | engineering manager |
 
-- It says what happened, what that holds up, and what you can do.
+- It says what happened, what that holds up, and what you can do. When you have to answer, it names the ticket, such as `#12`, or the
+  address of the thread. The website makes a link of both.
 - Each problem is one message, also after a restart. When it was over and comes back, it's told again. That of an
   account is over as soon as it can be used again.
 - It wakes nobody but the dev lead where the table says so, and needs no model, so it also works while no model can be

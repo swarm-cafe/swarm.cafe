@@ -19,11 +19,13 @@ from swarm_cafe.chat.chat import Chat, Place, Post, React, RunFacts, Seen, Sessi
 from swarm_cafe.chat.reading import Message
 from swarm_cafe.chat.team import ASSISTANT, HELP, HUMAN, Team
 from swarm_cafe.connectors.github_token import is_github
+from swarm_cafe.connectors.merge_requests import ACCOUNTS, SIGN_IN_THERE
 from swarm_cafe.core.inputs import NotAllowed, RunEnded
 from swarm_cafe.core.runs import open_runs
 from swarm_cafe.core.steps import known, new_event
 from swarm_cafe.core.told import Told
 from swarm_cafe.home import Damaged, Home
+from swarm_cafe.packaged import docs
 from swarm_cafe.projects.accounts import Accounts, OneAccount, Refusals
 from swarm_cafe.projects.adding import Asked, CanNot, Reach, try_out
 from swarm_cafe.projects.commands import accounts, says_adopted
@@ -34,7 +36,7 @@ from swarm_cafe.runner.alone import Alone
 from swarm_cafe.runner.commands import listed
 from swarm_cafe.runner.crew import Thinker
 from swarm_cafe.runner.desk import Desk
-from swarm_cafe.runner.roles.assistant import DOCS, Assists
+from swarm_cafe.runner.roles.assistant import Assists
 from swarm_cafe.runner.talk import Account, Ending
 from swarm_cafe.runner.tool import Reply
 from swarm_cafe.settings import Shared
@@ -54,13 +56,8 @@ def leave(home: Home, given: Post | React | Seen) -> None:
     letters.put(home.help_letters, what, given.id)
 
 
-def coming(home: Home) -> list[Post | React | Seen]:
-    """What you wrote and read there, and the swarm hasn't taken in yet."""
-    return [given for given, _, _ in _left(home)]
-
-
 def _left(home: Home) -> list[tuple[Post | React | Seen, bool, Path]]:
-    """Each with whether a secret was taken out of it, and its file."""
+    """What the swarm hasn't taken in yet, each with whether a secret was taken out of it, and its file."""
     found: list[tuple[Post | React | Seen, bool, Path]] = []
     for letter in letters.read(home.help_letters):
         what = dict(letter.what)
@@ -122,9 +119,8 @@ class Help:
 
 _TAKEN_OUT = (
     "There was a password or a token in your message. I've taken it out, and it was neither saved nor passed on. "
-    "Replace it all the same, since it was written in a chat. Sign in with `swarmcafe login <account>` in a terminal, "
-    "such as `swarmcafe login claude` or `swarmcafe login github`. When you wanted to know something else, write it "
-    "again without the secret."
+    f"Replace it all the same, since it was written in a chat. {SIGN_IN_THERE}. When you wanted to know something "
+    "else, write it again without the secret."
 )
 
 
@@ -239,7 +235,7 @@ class Answering:
         limit = self._settings.limits.answer
         run = Alone(
             self._lives,
-            DOCS[0].parent,
+            docs()[0].parent,
             account,
             file,
             limit,
@@ -274,10 +270,9 @@ class Answering:
                 return
         except Damaged:  # which is said by whatever needs it
             return
-        ways = " or ".join(f"`swarmcafe login {name}{self._home.option}`" for name in self._providers)
         text = (
-            f"No account of a provider is connected, so nobody can work or answer yet. Run {ways} in a terminal of the "
-            "machine that the swarm runs on. Then it goes on by itself."
+            "No account of a provider is connected, so nobody can work or answer yet. "
+            f"{SIGN_IN_THERE}. Then it goes on by itself."
         )
         key = f"no provider since {self._home.sign_ins_saved()}"
         if self._help.tell(key, text):
@@ -288,22 +283,20 @@ class Answering:
         try:
             there = accounts(self._home, self._providers, refused)
         except Damaged as damaged:
-            return str(damaged)
+            return damaged.on_the_website
         lines: list[str] = []
         for one in there:
-            login = f"`swarmcafe login {one.name}{self._home.option}`"
             if not one.connected:
-                how = f"not connected. The owner signs in with {login}"
+                how = f"not connected. The owner signs in under {ACCOUNTS}"
             elif (trouble := one.trouble) is not None:
-                how = f"{trouble}, so everybody who works with it is halted. The owner signs in again with {login}"
+                how = f"{trouble}, so everybody who works with it is halted. The owner signs in again under {ACCOUNTS}"
                 if trouble.startswith("used up"):
                     how = f"{how}, or loads it up. It also goes on by itself when the limit resets"
             else:
                 how = "connected"
             lines.append(f"- {one.name}: {how}")
         if not any(is_github(one.name) for one in there):
-            login = f"`swarmcafe login github{self._home.option}`"
-            lines.append(f"- github: not connected. It's only needed for projects on GitHub: {login}")
+            lines.append(f"- github: not connected. It's only needed for projects on GitHub. {SIGN_IN_THERE}")
         lines += [f"- the sign-in for {where} doesn't work now: {why}" for where, why in refused.services.items()]
         return "\n".join(lines)
 

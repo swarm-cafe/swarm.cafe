@@ -31,7 +31,7 @@
   the suite pass and GitHub is away, the agent's work ends there, and plain code opens the pull request later.
 - A sign-in that is missing or refused waits in the same way, and a new one counts without a restart.
 - A project that never got its code can't start without GitHub. It's tried again with the same pauses while the swarm runs,
-  and at once after `swarmcafe login`. The same holds for an account of yours without the right to push workflows, also when the code
+  and at once after a new sign-in. The same holds for an account of yours without the right to push workflows, also when the code
   is there, since GitHub would only refuse it once an epic is done.
 - You're told in `#help` when GitHub has been away for 10 minutes, and at once when the sign-in doesn't work. That is one
   message for all projects, and one more when it's over. Both also hold over a restart.

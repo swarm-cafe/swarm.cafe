@@ -470,9 +470,8 @@ def _meaning(said: str, access: Access | None, address: str) -> Unreachable | Si
         return SignInRefused(f"{service} doesn't let this machine in: {in_one_line(said)}. {how}")
     if 401 in answers or "Authentication failed" in said or "terminal prompts disabled" in said:
         if access is not None:
-            return SignInRefused(
-                f"{service} doesn't accept the sign-in any more. Sign in again with `{access.sign_in}`"
-            )
+            wrong = f"{service} doesn't accept the sign-in any more"
+            return SignInRefused(f"{wrong}. Sign in again with `{access.sign_in}`", access.sign_in, wrong)
         how = "Give the address for SSH, which this machine's own key is used for"
         return SignInRefused(f"{service} wants a password, which can't be asked for. {how}")
     away = any(number == 429 or number >= 500 for number in answers)

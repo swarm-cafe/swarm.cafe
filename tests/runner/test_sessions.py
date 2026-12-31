@@ -8,7 +8,7 @@ import pytest
 from swarm_cafe.chat.chat import Place, Post
 from tests.runner.conftest import Opens, each_kill
 from tests.support.containers import Local
-from tests.support.swarms import HAND_IN, HOLD, ONLY_CHECK, SwarmUnderTest, does, team
+from tests.support.swarms import HAND_IN, HOLD, ONLY_CHECK, PAGES, SwarmUnderTest, does, team
 
 LIMIT = {"code": -32003, "message": "You've hit your session limit"}
 ADA = {"name": "Ada", "role": "coder", "provider": "scripted", "model": "one"}
@@ -241,8 +241,9 @@ def test_who_has_to_answer_and_doesnt_is_reminded_once(running_swarm: SwarmUnder
     _, reminder = there.told_in(there.sessions("Ada")[0])
     assert f"message {message}" in reminder and "swarm message" in reminder
     (said,) = [line for line in there.says if line.startswith("for you: ")]
-    assert "Ada" in said and "without an answer" in said and "how is it going?" in said
-    assert f'swarmcafe chat --project shop write {message} "@ada ' in said
+    assert "Ada" in said and "how is it going?" in said
+    assert f"write to `@ada` again in {PAGES}/channels/" in said
+    assert f"/{message}." in said
     there.you("#general", "@ada hello?")
     quiet(there)
     assert ends(there, "Ada") == ["failed"] * 3 + ["handed_in"]

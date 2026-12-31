@@ -19,10 +19,10 @@ from urllib.parse import unquote
 
 from swarm_cafe.connectors.github_api import ADDRESS
 from swarm_cafe.connectors.github_token import run_gh
-from swarm_cafe.connectors.merge_requests import Needs, Refused, SignInRefused, Unreachable
+from swarm_cafe.connectors.merge_requests import Needs, Refused, SignInRefused, Unreachable, for_the_website
 from swarm_cafe.home import Home
 from swarm_cafe.repo.central import Central, github_repository, in_one_line
-from swarm_cafe.repo.git import GitFailed
+from swarm_cafe.repo.git import GitFailed, Stopped
 from swarm_cafe.runner.commands import listed
 from swarm_cafe.runner.service import OnGitHub
 from swarm_cafe.settings import Repository, wrong_address
@@ -80,11 +80,24 @@ class CanBeAdded:
 class CanNot:
     address: str
     why: str
-    how: str | None = None  # the command or the link that puts it right
+    how: str | None = None  # what puts it right
+
+    @property
+    def said(self) -> str:
+        """Without the address, for where that is seen anyway."""
+        more = "" if self.how is None or self.how in self.why else f". {self.how}"
+        return f"{self.why}{more}"
 
     def __str__(self) -> str:
-        more = "" if self.how is None or self.how in self.why else f". {self.how}"
-        return f"{self.address}: {self.why}{more}"
+        return f"{self.address}: {self.said}"
+
+
+@dataclass(frozen=True)
+class Branches:
+    """Of a repository that can be used."""
+
+    names: tuple[str, ...]  # the default one first
+    usual: str | None  # the default one. None: the remote names none
 
 
 def try_out(asked: Sequence[Asked], known: Sequence[Known], reach: Reach, limit: float = LIMIT) -> CanBeAdded | CanNot:
@@ -98,9 +111,10 @@ def try_out(asked: Sequence[Asked], known: Sequence[Known], reach: Reach, limit:
             branch, needs = look_at(one, reach, limit)
         except CannotBe as wrong:
             return wrong.why
+        except Stopped:
+            raise
         except (Unreachable, SignInRefused, Refused, GitFailed) as error:
-            fix = error.fix if isinstance(error, SignInRefused) else None
-            return CanNot(one.address, in_one_line(str(error)), fix)
+            return _because_of(one.address, error)
         if any(_same(one.address, branch) == _same(other.address, other.branch) for other in found):
             return CanNot(one.address, f"the branch {branch} of it was given twice. Give it once")
         found.append(Repository(name_of(one.address, [other.name for other in found]), one.address, branch, "rebase"))
@@ -108,6 +122,38 @@ def try_out(asked: Sequence[Asked], known: Sequence[Known], reach: Reach, limit:
     if there := is_there([(one.address, one.branch) for one in found], known):
         return there
     return CanBeAdded(tuple(found), tuple(required))
+
+
+def _because_of(address: str, error: Exception) -> CanNot:
+    link = error.fix if isinstance(error, SignInRefused) and (error.fix or "").startswith("https://") else None
+    return CanNot(address, in_one_line(for_the_website(error)), link)
+
+
+def branches_of(address: str, reach: Reach, limit: float = LIMIT) -> Branches | CanNot:
+    """Which ones can be chosen, when the swarm can read the repository and push to it. `limit`: as for `try_out`."""
+    if wrong := wrong_address(address):
+        return CanNot(hidden(address), *wrong)
+    try:
+        there = _with_commits(address, reach, limit)
+        if why := _within(limit, lambda: reach.may_push(address)):
+            return CanNot(address, why)
+    except CannotBe as wrong:
+        return wrong.why
+    except Stopped:
+        raise
+    except (Unreachable, SignInRefused, Refused, GitFailed) as error:
+        return _because_of(address, error)
+    usual = there.get(HEAD)
+    names = sorted(there.keys() - {HEAD}, key=lambda name: (name != usual, name))
+    return Branches(tuple(names), usual if usual in names else None)
+
+
+def _with_commits(address: str, reach: Reach, limit: float) -> Mapping[str, str]:
+    """As `Reach.branches`. Raises `CannotBe` when there are none."""
+    there = _within(limit, lambda: reach.branches(address))
+    if not there.keys() - {HEAD}:
+        raise CannotBe(CanNot(address, "it has no commit yet. Push one first"))
+    return there
 
 
 def refused_at_once(asked: Sequence[Asked], known: Sequence[Known]) -> CanNot | None:
@@ -156,9 +202,7 @@ def look_at(one: Asked, reach: Reach, limit: float = LIMIT) -> tuple[str, Needs 
     def no(why: str, how: str | None = None) -> CannotBe:
         return CannotBe(CanNot(address, why, how))
 
-    branches = _within(limit, lambda: reach.branches(address))
-    if not branches.keys() - {HEAD}:
-        raise no("it has no commit yet. Push one first")
+    branches = _with_commits(address, reach, limit)
     branch = one.branch or branches.get(HEAD)
     if branch is None:
         raise no("it names no default branch. Say which one the swarm works for")
@@ -234,7 +278,7 @@ def name_of(address: str, taken: Sequence[str] = ()) -> str:
 
 def hidden(address: str) -> str:
     """Without what stands before the machine's name, since that can be a password."""
-    return re.sub(r"(?<=//)[^/]*@", "", address)
+    return re.sub(r"(?<=//)[^/]*@" if "//" in address else r"^[^/]*@", "", address)
 
 
 # ---- over the network -----------------------------------------------------------------------------------------------
@@ -283,7 +327,7 @@ class Network:
             try:
                 central.reach("push", "--dry-run", "--", central.project, f"{commit}:{branch}")
             except (GitFailed, SignInRefused) as refused:
-                return f"you can read it, but not push: {in_one_line(str(refused))}"
+                return f"you can read it, but not push: {in_one_line(for_the_website(refused))}"
         return None
 
     def needs(self, address: str, branch: str) -> Needs | None:

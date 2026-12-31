@@ -26,7 +26,7 @@
 
 ## This repository as a project
 
-`swarmcafe projects add https://github.com/swarm-cafe/swarm.cafe#main` adds it, and then the swarm builds its own
+You add `https://github.com/swarm-cafe/swarm.cafe` with its branch `main` on the website, and then the swarm builds its own
 next steps. An agent finds out how it's checked. These files say the same, and can take the place of what it finds. They are in the
 folder `settings/swarm-cafe/` of a namespace.
 

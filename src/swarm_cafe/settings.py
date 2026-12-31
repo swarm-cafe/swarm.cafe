@@ -8,19 +8,31 @@ import re
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import timedelta
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, cast
 from urllib.parse import urlsplit
 
 import yaml
 
-from swarm_cafe.chat.team import GENERAL, HELP, HUMAN, INSTRUCTIONS, MANAGER, Team, can_be_tagged, tag_of
+from swarm_cafe.chat.team import (
+    GENERAL,
+    HELP,
+    HUMAN,
+    INSTRUCTIONS,
+    MANAGER,
+    NOBODY,
+    Team,
+    can_be_tagged,
+    tag_of,
+)
 from swarm_cafe.repo.central import github_repository, is_address
 from swarm_cafe.repo.git import Person
 from swarm_cafe.workflow.order import wrong_needs
 from swarm_cafe.workflow.types import CI_AGENT, CODER, DEV_LEAD, ENGINEERING_MANAGER, GATES, PRODUCT_MANAGER, QA_LEAD
 
 if TYPE_CHECKING:
+    from swarm_cafe.home import ProjectHome
     from swarm_cafe.providers import Provider
 
 SHARED = """\
@@ -44,6 +56,7 @@ importer:                        # who finds out how a new project is checked
   model: opus high
 
 backup: null                     # the address of a private repository, which gets a copy of these settings
+port: 4747                       # of the website, on this machine only
 """
 
 PROJECT = """\
@@ -102,6 +115,9 @@ tools:
 
 ROLES = (PRODUCT_MANAGER, DEV_LEAD, CODER, QA_LEAD, CI_AGENT, ENGINEERING_MANAGER)
 NEEDED = (PRODUCT_MANAGER, DEV_LEAD, CODER, QA_LEAD, CI_AGENT)  # without one of these, no epic gets to its end
+# what can be said about one of them
+REPOSITORY = ("name", "address", "branch", "merge", "needs")
+EMPLOYEE = ("name", "role", "difficulty", "provider", "model", "personality")
 YEAR = 365 * 24 * 60  # in minutes, the longest time that can be set
 
 GONE = ("name_servers",)  # settings of versions before. A file that still has one is read as if it hadn't
@@ -142,9 +158,21 @@ class Wrong(Exception):
     hidden."""
 
     def __init__(self, *problems: str):
-        problems = tuple(_SECRET.sub("//***@", problem) for problem in problems)
+        problems = tuple(map(_without_password, problems))
         super().__init__("\n".join(problems))
         self.problems = problems
+
+
+def _without_password(text: str) -> str:
+    return _SECRET.sub("//***@", text)
+
+
+@dataclass(frozen=True)
+class Problem:
+    """Something that is wrong in a file."""
+
+    place: str  # the setting, such as `employees[0].name`. Empty: the file can't be read at all
+    why: str
 
 
 @dataclass(frozen=True)
@@ -205,6 +233,7 @@ class Shared:
     assistant: Model
     importer: Model
     backup: str | None  # the address of the settings' own remote
+    port: int  # of the website
 
 
 @dataclass(frozen=True)
@@ -245,6 +274,64 @@ _PROJECT: dict[str, Any] = yaml.safe_load(PROJECT)
 _GATES: dict[str, Any] = yaml.safe_load(GATES_YAML)
 
 
+@lru_cache(maxsize=64)
+def team_in(text: str) -> Team:
+    """The one that a `project.yaml` names, as far as it can be read. It's for whoever only shows it, and doesn't say
+    what is wrong."""
+    reader = Reader({})
+    if (found := reader.parsed(text, _PROJECT)) is None:
+        return NOBODY
+    roles: dict[str, str] = {}
+    for one in reader.items("employees", found[0]["employees"]):
+        given = cast(dict[object, object], one) if isinstance(one, dict) else {}
+        if isinstance(name := given.get("name"), str) and name.strip():
+            roles[name] = str(given.get("role"))
+    reader.names = [*roles]
+    channels = found[0]["channels"]
+    return replace(Team.of(roles, reader.channels(channels)), unknown=not isinstance(channels, dict))
+
+
+def team_of(project: ProjectHome) -> Team:
+    """As its settings name it. Without readable ones, only what every project has."""
+    try:
+        return team_in((project.settings / "project.yaml").read_text(encoding="utf-8"))
+    except OSError, UnicodeDecodeError:
+        return NOBODY
+
+
+def models_of(project: ProjectHome) -> Mapping[str, Model]:
+    """As `models_in`, from its settings."""
+    try:
+        return models_in((project.settings / "project.yaml").read_text(encoding="utf-8"))
+    except OSError, UnicodeDecodeError:
+        return {}
+
+
+@lru_cache(maxsize=64)
+def models_in(text: str) -> Mapping[str, Model]:
+    """With which model each employee of a `project.yaml` works, as far as it can be read. Like `team_in`, it's only for
+    showing it."""
+    reader = Reader({})
+    if (parsed := reader.parsed(text, _PROJECT)) is None:
+        return {}
+    there, _ = parsed
+    default = reader.text("default_provider", there["default_provider"])
+    usual = _PROJECT["providers"].get(default, {"difficulties": {}})
+    its = reader.group("providers", reader.named("providers", there["providers"]).get(default), usual)
+    levels = reader.named("difficulties", its["difficulties"])
+    found: dict[str, Model] = {}
+    for one in reader.items("employees", there["employees"]):
+        given = reader.named("employees", one)
+        name, difficulty = given.get("name"), given.get("difficulty")
+        is_named = difficulty is None
+        provider = given.get("provider") if is_named else default
+        model = given.get("model") if is_named else levels.get(str(difficulty))
+        if isinstance(name, str) and isinstance(provider, str) and isinstance(model, str) and model.strip():
+            first, *effort = model.split()
+            found[name] = Model(provider, first, " ".join(effort) or None)
+    return found
+
+
 class Reader:
     """Reads on after a problem, so that all of them come at once. `file`: the one that is read now."""
 
@@ -256,6 +343,7 @@ class Reader:
         self.folders = folders
         self.file = ""
         self.problems: list[str] = []
+        self.found: list[Problem] = []  # the same ones
         self.names: list[str] = []  # of all employees, also of those with something wrong
 
     def parsed(self, text: str, usual: Mapping[str, Any]) -> tuple[dict[str, Any], set[str]] | None:
@@ -266,15 +354,15 @@ class Reader:
             given: object = yaml.safe_load(text)
         except yaml.MarkedYAMLError as error:
             where = "" if error.problem_mark is None else f" in line {error.problem_mark.line + 1}"
-            self.problems.append(f"{self.file}: the file isn't valid YAML{where}: {error.problem}")
+            self.wrong("", f"the file isn't valid YAML{where}: {error.problem}")
             return None
         except yaml.YAMLError, ValueError:
             why = "it has a character or a value that can't be read"
-            self.problems.append(f"{self.file}: the file isn't valid YAML: {why}")
+            self.wrong("", f"the file isn't valid YAML: {why}")
             return None
         if given is not None and not isinstance(given, dict):
             first = next(iter(usual))
-            self.problems.append(f"{self.file}: the file isn't a group of settings, such as `{first}:`")
+            self.wrong("", f"the file isn't a group of settings, such as `{first}:`")
             return None
         known = {name: value for name, value in cast(dict[object, object], given or {}).items() if name not in GONE}
         return self.group("", known, usual), {name for name in known if isinstance(name, str)}
@@ -299,6 +387,7 @@ class Reader:
             assistant=self.models("assistant", there["assistant"], "assistant" in given),
             importer=self.models("importer", there["importer"], "importer" in given),
             backup=None if backup is None else self.address("backup", backup, unsafe_address),
+            port=self.number("port", there["port"], least=1024, most=65535),  # the ones before are the system's
         )
 
     def project(
@@ -377,7 +466,7 @@ class Reader:
         found: list[Repository] = []
         for at, one in enumerate(self.items("repositories", value)):
             place = f"repositories[{at}]"
-            usual = {"name": _MISSING, "address": _MISSING, "branch": "main", "merge": "rebase", "needs": None}
+            usual = dict.fromkeys(REPOSITORY, _MISSING) | {"branch": "main", "merge": "rebase", "needs": None}
             given = self.group(place, one, usual)
             name, address = self.name(f"{place}.name", given["name"]), given["address"]
             wrong = unsafe_address if self.folders else wrong_address
@@ -471,7 +560,7 @@ class Reader:
         found: list[Employee] = []
         for at, one in enumerate(self.items("employees", there["employees"])):
             place = f"employees[{at}]"
-            keys: dict[str, Any] = dict.fromkeys(["name", "role", "difficulty", "provider", "model", "personality"])
+            keys: dict[str, Any] = dict.fromkeys(EMPLOYEE)
             given = self.group(place, one, keys)
             name = self.text(f"{place}.name", given["name"])
             if name and not _PERSON.fullmatch(name):
@@ -646,7 +735,9 @@ class Reader:
     # ---- values -----------------------------------------------------------------------------------------------------
 
     def wrong(self, place: str, what: str) -> None:
-        self.problems.append(f"{self.file}: {place}: {what}")
+        """`place`: empty when it's about the whole file."""
+        self.problems.append(": ".join(part for part in (self.file, place, what) if part))
+        self.found.append(Problem(_without_password(place), _without_password(what)))
 
     def named(self, place: str, value: object) -> dict[str, object]:
         """A group whose names you choose."""
@@ -698,20 +789,20 @@ class Reader:
             return ""
         return self.text(place, value)
 
-    def number(self, place: str, value: object, most: int | None = None) -> int:
+    def number(self, place: str, value: object, most: int | None = None, least: int = 1) -> int:
         if value is None:
             self.wrong(place, "has no value")
         elif isinstance(value, float):
             self.wrong(place, f"{value!r} isn't a whole number")
         elif not isinstance(value, int) or isinstance(value, bool):
             self.wrong(place, f"{value!r} isn't a number")
-        elif value < 1:
-            self.wrong(place, f"{value} isn't allowed, it has to be 1 or more")
+        elif value < least:
+            self.wrong(place, f"{value} isn't allowed, it has to be {least} or more")
         elif most is not None and value > most:
             self.wrong(place, f"{value} isn't allowed, it has to be {most} or less")
         else:
             return value
-        return 1
+        return least
 
     def minutes(self, place: str, value: object) -> timedelta:
         return timedelta(minutes=self.number(place, value, most=YEAR))
@@ -749,6 +840,8 @@ def unsafe_address(address: str) -> tuple[str, str] | None:
 
 def has_secret(address: str) -> bool:
     """Whether a password is in it, or a token in place of the name. Raises `ValueError` when it can't be read."""
+    if "//" not in address:  # such as `git@host:path`, where no password can be, but somebody can put one
+        return ":" in (before := address.rpartition("@")[0]) and "/" not in before
     there = urlsplit(address)
     return there.password is not None or there.scheme in ("http", "https") and "@" in there.netloc
 

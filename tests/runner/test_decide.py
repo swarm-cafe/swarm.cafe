@@ -252,7 +252,7 @@ def test_after_three_failures_you_are_told(running_swarm: SwarmUnderTest):
     there.until(lambda: not there.tick())
     assert there.ends(epic, SWARM) == ["failed"] * 3 and there.state(epic) == "backlog"
     (said,) = [line for line in there.says if "couldn't decide" in line]
-    assert f"epic {epic}" in said and "maybe" in said
+    assert f"epic #{epic}" in said and "maybe" in said
     there.close()  # the next start tries it again
     there.restart()
     there.until(lambda: there.ends(epic, SWARM) == ["failed"] * 4)

@@ -1,4 +1,4 @@
-"""What you can do with your projects and accounts. The commands use it, and so will the website.
+"""What you can do with your projects and accounts, on the website and with `swarmcafe login`.
 
 Only the swarm changes its projects. So most of this checks what you want, and leaves it in a file as an order. The
 swarm does it at once, or when it starts next, and says in `#help` what came of it when there is more to say.
@@ -6,7 +6,7 @@ swarm does it at once, or when it starts next, and says in `#help` what came of 
 
 import re
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -17,14 +17,16 @@ import yaml
 
 from swarm_cafe import letters
 from swarm_cafe.connectors.github_token import is_github, name_for
-from swarm_cafe.connectors.merge_requests import Refused, SignInRefused, Unreachable
+from swarm_cafe.connectors.merge_requests import Refused, SignInRefused, Unreachable, for_the_website
 from swarm_cafe.home import Home, ProjectHome
 from swarm_cafe.projects.accounts import Refusals
 from swarm_cafe.projects.adding import (
     Asked,
+    Branches,
     CanBeAdded,
     CanNot,
     Reach,
+    branches_of,
     can_be_pushed,
     is_there,
     name_of,
@@ -37,7 +39,7 @@ from swarm_cafe.projects.looking import Looks
 from swarm_cafe.projects.settings import repositories_of, repository_from, usual_tools, wrong_name
 from swarm_cafe.projects.store import Known, ProjectState, Refusal, only_reading, projects
 from swarm_cafe.providers import NoLogin, Provider
-from swarm_cafe.repo.central import Central
+from swarm_cafe.repo.central import Central, github_repository
 from swarm_cafe.repo.git import SAY_WHO, GitFailed, person_of_machine
 from swarm_cafe.runner.commands import listed
 from swarm_cafe.runner.containers import Containers
@@ -49,7 +51,15 @@ CLOSED: tuple[ProjectState, ...] = ("importing", "import_failed", "archived", "d
 # why a project is in its state while its remotes are asked whether it can come back. The next start asks them again
 COMES_BACK = "You've unarchived it, and its remotes are asked whether they can be used"
 _GOES = "You've asked to archive it"  # and the swarm hasn't done it yet
-FINDS_OUT = "The swarm finds out how it's checked, which can take a while, and says in #help how that went"
+
+
+class RefusedAt(Refusal):
+    """What you gave there is why."""
+
+    def __init__(self, why: str, field: Literal["address", "name"]):
+        super().__init__(why)
+        self.field = field
+
 
 type What = Literal["add", "add-repository", "adopt", "archive", "unarchive", "delete", "backup"]
 
@@ -191,16 +201,17 @@ class Register:
     def name_for(self, found: CanBeAdded, name: str | None) -> str:
         """How a new project with these repositories is called: like the first one, unless `name` says it."""
         if there := is_there([(one.address, one.branch) for one in found.repositories], self.others("")):
-            raise Refusal(str(there))
+            raise RefusedAt(str(there), "address")
         taken = [*self.names(), *(one.project for one in self._new())]
         if name is None:
             return name_of(found.repositories[0].address, taken)
         if wrong := wrong_name(name):
-            raise Refusal(wrong)
+            raise RefusedAt(wrong, "name")
         if name in taken:
+            why = f"there is a project {name} already. Give it another name"
             if self._there(name, ()).deleting:
-                raise Refusal(f"{name} is being deleted. Give the new one another name, or add it once that is done")
-            raise Refusal(f"there is a project {name} already. Give it another name")
+                why = f"{name} is being deleted. Give the new one another name, or add it once that is done"
+            raise RefusedAt(why, "name")
         return name
 
     def can_be_extended(self, name: str) -> None:
@@ -264,11 +275,11 @@ class Register:
             raise Refusal(f"{name} isn't archived")
         return refused_at_once(self.asked(name), self.others(name))
 
-    def can_be_deleted(self, name: str, typed: str | None = None) -> None:
-        """`typed`: its name, as you typed it. None: you'll be asked for it."""
+    def can_be_deleted(self, name: str, typed: str) -> None:
+        """`typed`: its name, as you typed it."""
         if self.will_be(name).state != "archived":
             raise Refusal(f"Only an archived project can be deleted. Archive {name} first")
-        if typed is not None and typed != name:
+        if typed != name:
             raise Refusal(f"Deleting {name} can't be undone. Type its name, {name}, to confirm it")
 
     def _new(self) -> list[Order]:
@@ -313,15 +324,28 @@ def _which(repositories: Sequence[Repository]) -> frozenset[tuple[str, str]]:
 
 def _repositories(project: ProjectHome, looks: Looks, adopted: Sequence[str] | None) -> tuple[RepositoryShown, ...]:
     settings, _ = looks.read(project, folders=True)
-    found: list[RepositoryShown] = []
-    for at, one in enumerate(() if settings is None else settings.repositories):
+    if settings is None:
+        return ()
+    if adopted is None:
+        adopted = adopted_of(project, settings.repositories)
+    return tuple(RepositoryShown(one.name, one.address, one.name in adopted) for one in settings.repositories)
+
+
+def adopted_of(project: ProjectHome, repositories: Sequence[Repository]) -> list[str]:
+    """Which of all its repositories are, as main was fetched last. In any thread."""
+    found: list[str] = []
+    for at, one in enumerate(repositories):
         copy = Central(project.repository(one.name) if at else project.repo, one.address, one.branch, "")
-        if adopted is not None:
-            its = one.name in adopted
-        else:
-            its = copy.git.repo.exists() and copy.commit(copy.main) is not None and copy.is_adopted(copy.main)
-        found.append(RepositoryShown(one.name, one.address, its))
-    return tuple(found)
+        if copy.git.repo.exists() and copy.commit(copy.main) is not None and copy.is_adopted(copy.main):
+            found.append(one.name)
+    return found
+
+
+def adopted_since(names: Collection[str], used: Sequence[Repository], now: Sequence[Repository]) -> set[str]:
+    """Which are, also when they've got another name in the settings since the swarm started. `names`: of those that
+    were then. `used`: all that it had then."""
+    known = _which([one for one in used if one.name in names])
+    return {*names, *(one.name for one in now if (one.address, one.branch) in known)}
 
 
 # ---- what you can do ------------------------------------------------------------------------------------------------
@@ -330,9 +354,10 @@ def _repositories(project: ProjectHome, looks: Looks, adopted: Sequence[str] | N
 class Yours:
     """Everything here works while the swarm runs and while it doesn't, and raises `Refusal`."""
 
-    def __init__(self, home: Home, looks: Looks, stop: Event | None = None):
-        """`stop`: ends what waits for a remote."""
+    def __init__(self, home: Home, looks: Looks, stop: Event | None = None, left: Callable[[], None] = lambda: None):
+        """`stop`: ends what waits for a remote. `left`: is called after each order."""
         self._home = home
+        self._left = left
         self._looks = looks if stop is None else looks.until(stop)
         self._register = Register(home, looks, self.saved, lambda: [one for one, _ in orders(home)])
 
@@ -342,16 +367,12 @@ class Yours:
         with only_reading(home.shared_database, home.copies, home, SHARED_CHAIN) as con:
             return {} if con is None else projects(con)
 
-    def projects(self) -> list[ProjectShown]:
-        """All of them, by their names, also those that are archived. The state of an import is in its `why`."""
-        return [self._register.shown(name) for name in self._register.names()]
-
-    def coming(self) -> list[Order]:
-        """What you've asked for and isn't done yet."""
-        return [one for one, _ in orders(self._home)]
-
-    def known(self, name: str) -> Known:
-        return self._register.known(name)
+    def branches(self, address: str) -> Branches:
+        """From which you choose when you add this repository. Nothing is asked of the swarm."""
+        found = branches_of(address, self._looks.reach())
+        if isinstance(found, CanNot):
+            raise RefusedAt(found.said, "address")
+        return found
 
     def add(self, asked: Sequence[Asked], name: str | None) -> tuple[str, CanBeAdded]:
         """How the new project is called, and what was found about its repositories."""
@@ -389,10 +410,6 @@ class Yours:
             raise Refusal(f"{project} is being unarchived already")
         self._leave("unarchive", project)
 
-    def can_be_deleted(self, project: str) -> None:
-        """Before you're asked for its name."""
-        self._register.can_be_deleted(project)
-
     def delete(self, project: str, typed: str) -> None:
         """For good. `typed`: its name, as you typed it."""
         self._register.can_be_deleted(project, typed)
@@ -404,14 +421,14 @@ class Yours:
             if wrong := can_be_pushed(address, self._looks.reach()):
                 raise Refusal(str(wrong))
         except (Unreachable, SignInRefused, Refused, GitFailed) as error:
-            raise Refusal(f"{address}: {error}") from None
+            raise Refusal(f"{address}: {for_the_website(error)}") from None
         self._leave("backup", address=address)
 
     def _tried(self, asked: Sequence[Asked], known: Sequence[There]) -> CanBeAdded:
         reach: Reach = self._looks.reach()
         found = try_out(asked, known, reach)
         if isinstance(found, CanNot):
-            raise Refusal(str(found))
+            raise RefusedAt(str(found), "address")
         return found
 
     def _leave(
@@ -428,19 +445,37 @@ class Yours:
         given = {**asdict(order), "repositories": repositories_of(repositories)}
         del given["id"]
         letters.put(self._home.orders, given, order.id)
+        self._left()
+
+
+def cannot_be_done(what: str) -> str:
+    """How `#help` begins to say that an order was refused. `what`: the order, or how it begins."""
+    return f"You asked to {what}"
 
 
 def says_adopted(epic: int, project: str) -> str:
     return f"That is epic {epic} of {project}. It's Ready already, and goes through every step."
 
 
-def asked_for(given: str) -> Asked:
-    """`<address>#<branch>`. Without a branch, it's the default one of the remote."""
-    address, hash, branch = given.rpartition("#")
-    return Asked(address, branch) if hash and address and branch else Asked(given.removesuffix("#"), None)
-
-
 # ---- the accounts ---------------------------------------------------------------------------------------------------
+
+_GITHUB = "https://github.com"
+LIKE_THIS = f"Give it as owner/name, or its address, such as {_GITHUB}/<owner>/<name>"
+
+
+def on_github(given: str) -> str | None:
+    """`owner/name` of a repository, from that or from its address. None: it's something else."""
+    return github_repository(given) or github_repository(f"{_GITHUB}/{given}")
+
+
+def first_on_github(home: Home, looks: Looks) -> str | None:
+    """Of the projects that are there. Whatever is wrong with their settings is for `check`."""
+    for project in home.projects():
+        settings, _ = looks.read(project)
+        for one in () if settings is None else settings.repositories:
+            if repository := github_repository(one.address):
+                return repository
+    return None
 
 
 @dataclass(frozen=True)
@@ -469,13 +504,14 @@ def sign_in(
     ready: Callable[[], None],
     how: Callable[[], str],
     again: str,
+    stop: Event | None = None,
 ) -> str | None:
     """Tries it with a small request before it's saved, and then it counts at once. Gives back why the account takes no
     work for now, if it doesn't.
 
     `ready`: what `how` needs, before anything that takes long. `how`: gets the sign-in, such as `Provider.login`, which
-    needs no terminal: it shows a link and takes the code. `again`: what you do when it's refused. Raises `Refusal`,
-    and `Damaged` before anything is asked."""
+    needs no terminal: it shows a link and takes the code. `again`: what you do when it's refused. Once
+    `stop` is set, nothing is saved. Raises `Refusal`, and `Damaged` before anything is asked."""
     tools = usual_tools()
     if problems := containers.problems():
         raise Refusal("\n".join(problems))
@@ -488,7 +524,9 @@ def sign_in(
     except NoLogin as refused:
         raise Refusal(str(refused)) from None
     say(f"Trying it with a short request to {provider.cheapest.name}.")
-    trouble = trial(provider, secret, home.trials, tools, containers, clock)
+    trouble = trial(provider, secret, home.trials, tools, containers, clock, stop)
+    if stop is not None and stop.is_set():
+        raise Refusal("it was cancelled, so it isn't saved")
     if trouble is not None and trouble.kind == "sign_in":
         raise Refusal(f"{provider.name} refused this sign-in, so it isn't saved: {trouble.text}\n{again}")
     if trouble is not None and trouble.kind == "passing":
@@ -513,3 +551,10 @@ def sign_out(home: Home, name: str, owner: str | None = None) -> list[str]:
         raise Refusal(f"no account is connected for {whose}, {others}")
     home.remove_sign_ins(gone)
     return gone
+
+
+def disconnect(home: Home, name: str) -> None:
+    """Removes only the sign-in with this very name, such as that of one app of GitHub. Raises `Refusal`."""
+    if name not in home.sign_ins():
+        raise Refusal("this account isn't connected any more")
+    home.remove_sign_ins([name])

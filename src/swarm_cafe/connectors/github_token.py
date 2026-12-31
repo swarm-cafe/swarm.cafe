@@ -12,13 +12,16 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, cast
 
-from swarm_cafe.connectors.github_api import ADDRESS, Api, AppApi, Denied
+from swarm_cafe.connectors.github_api import ADDRESS, AccountApi, Api, AppApi, Denied
 from swarm_cafe.connectors.merge_requests import SignInRefused, SignInsDamaged
 from swarm_cafe.home import Damaged, Home
 
 EARLY = timedelta(minutes=5)  # before its end, a token is renewed
 INSTALL_GH = "`gh`, the command of GitHub, isn't on this machine. Install it as https://cli.github.com says"
 GITHUB = "github"  # in the file: your own account, or an app from when there was only one
+ADD_THE_RIGHT = "Run `gh auth refresh --scopes workflow`"  # for workflows, at a terminal
+SINCE = "since"  # in a sign-in: when it was found to work
+NO_SIGN_IN = "there is no sign-in for"  # then a text is about none of those that are there
 _OF_APP = {"id": int, "slug": str, "client_id": str, "pem": str}
 
 
@@ -29,9 +32,9 @@ class NotInstalled(SignInRefused):
 class LacksRights(SignInRefused):
     """GitHub takes the sign-in, but it may not do all that the swarm needs."""
 
-    def __init__(self, text: str, *, everywhere: bool):
+    def __init__(self, text: str, *, everywhere: bool, on_the_website: str | None = None):
         """`everywhere`: in each repository, not only in the one that was asked about."""
-        super().__init__(text)
+        super().__init__(text, on_the_website=on_the_website)
         self.everywhere = everywhere
 
 
@@ -54,22 +57,26 @@ def of_account(run: Callable[[list[str]], str], login: str) -> str:
         if token := run(["gh", "auth", "token", "--hostname", "github.com"]).strip():
             return token
     except FileNotFoundError:
-        raise SignInRefused(f"{INSTALL_GH}, and run `{login}` again", login) from None
+        raise SignInRefused(f"{INSTALL_GH}, and run `{login}` again", login, INSTALL_GH) from None
     except OSError, subprocess.SubprocessError:
         pass
-    raise SignInRefused(f"`gh` isn't signed in to GitHub. Run `{login}`", login)
+    wrong = "`gh` isn't signed in to GitHub"
+    raise SignInRefused(f"{wrong}. Run `{login}`", login, wrong)
 
 
-def wrong_with_account(api: Api, repository: str) -> LacksRights | None:
+def wrong_with_account(api: Api | AccountApi, repository: str | None, how: str = ADD_THE_RIGHT) -> LacksRights | None:
+    """`repository`: that of `api`. None: you have none yet, so it's only about the account. `how`: you give it the
+    right for workflows. Raises `SignInRefused` when GitHub doesn't take the token."""
     try:
-        if api.may_push():
+        if isinstance(api, AccountApi) or api.may_push():
             if api.may_change_ci() is not False:
                 return None
             wrong = "`gh` is signed in without the right to change the workflows of a project's CI"
-            how = "Run `gh auth refresh --scopes workflow`"
-            return LacksRights(f"{wrong}, so GitHub would refuse every branch that does. {how}", everywhere=True)
+            wrong = f"{wrong}, so GitHub would refuse every branch that does"
+            return LacksRights(f"{wrong}. {how}", everywhere=True, on_the_website=wrong)
     except Denied:  # GitHub doesn't say whether it exists
-        pass
+        if repository is None:
+            raise
     how = "Ask somebody who manages it for the right to write, or sign in as an app"
     wrong = f"your account on GitHub may not write to {repository}, or it isn't there"
     return LacksRights(f"{wrong}. {how}", everywhere=False)
@@ -149,7 +156,7 @@ class Tokens:
         try:
             there = self._home.sign_ins()
         except Damaged as damaged:
-            raise SignInsDamaged(str(damaged)) from None
+            raise SignInsDamaged(str(damaged), on_the_website=damaged.on_the_website) from None
         secret = next((there[name] for name in reversed(there) if name in (GITHUB, name_for(self._owner))), None)
         if secret is None:
             raise self._none(repository if any(is_github(name) for name in there) else None)
@@ -160,17 +167,18 @@ class Tokens:
         given = cast(dict[str, Any], found) if isinstance(found, dict) else {}
         whole = given.get("way") == "app" and all(isinstance(given.get(name), kind) for name, kind in _OF_APP.items())
         if not whole and given.get("way") != "account":
-            raise SignInRefused(f"the sign-in for GitHub is damaged. Run `{self._login}`", self._login)
+            wrong = "the sign-in for GitHub is damaged"
+            raise SignInRefused(f"{wrong}. Run `{self._login}`", self._login, wrong)
         return secret, given
 
     def _none(self, repository: str | None) -> SignInRefused:
         """`repository`: when there are others, since then the command has to know for whom."""
         if repository is None:
-            return SignInRefused(f"there is no sign-in for GitHub. Run `{self._login}`", self._login)
+            wrong = f"{NO_SIGN_IN} GitHub"
+            return SignInRefused(f"{wrong}. Run `{self._login}`", self._login, wrong)
         command = f"swarmcafe login github {repository}{self._home.option}"
-        return SignInRefused(
-            f"there is no sign-in for what {self._owner} has on GitHub, only for others. Run `{command}`", command
-        )
+        wrong = f"{NO_SIGN_IN} what {self._owner} has on GitHub, only for others"
+        return SignInRefused(f"{wrong}. Run `{command}`", command, wrong)
 
     def _of_app(self, given: dict[str, Any], repository: str) -> tuple[str, datetime]:
         slug = given["slug"]
@@ -179,8 +187,8 @@ class Tokens:
             made = app.token(repository)
             others = made is None and app.owner().lower() != self._owner.lower()
         except Denied as denied:  # it says nothing about any epic
-            about = f"GitHub gives the app {slug} no token: {denied.said}"
-            raise SignInRefused(f"{about}. See https://github.com/apps/{slug}, or run `{self._login}`") from None
+            wrong = f"GitHub gives the app {slug} no token: {denied.said}. See https://github.com/apps/{slug}"
+            raise SignInRefused(f"{wrong}, or run `{self._login}`", on_the_website=wrong) from None
         if others:  # it was made when there was only one, and nobody else can install it
             raise self._none(repository)
         if made is None:

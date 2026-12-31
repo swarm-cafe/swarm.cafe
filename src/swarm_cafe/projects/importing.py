@@ -10,17 +10,17 @@ import os
 import threading
 import uuid
 from collections.abc import Callable, Collection, Mapping, Sequence
-from contextlib import closing
+from contextlib import closing, suppress
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import yaml
 
 from swarm_cafe.chat.reading import Place
 from swarm_cafe.chat.team import GENERAL
-from swarm_cafe.connectors.merge_requests import Needs, SignInRefused, Unreachable
+from swarm_cafe.connectors.merge_requests import Needs, SignInRefused, Unreachable, for_the_website
 from swarm_cafe.connectors.merge_requests import Refused as RefusedThere
 from swarm_cafe.core.core import Core
 from swarm_cafe.core.inputs import StoryText, WriteEpic
@@ -28,6 +28,7 @@ from swarm_cafe.core.told import Told
 from swarm_cafe.home import ProjectHome, remove_folder, write_whole
 from swarm_cafe.projects.accounts import OneAccount
 from swarm_cafe.projects.adding import Asked, CanBeAdded, name_of
+from swarm_cafe.projects.editing import CannotBeEdited
 from swarm_cafe.projects.looking import Looks
 from swarm_cafe.projects.secrets import FOUND, has_a_known_secret
 from swarm_cafe.projects.settings import (
@@ -36,7 +37,7 @@ from swarm_cafe.projects.settings import (
     repository_from,
     settings_of,
     usual_tools,
-    with_value,
+    with_value_at,
 )
 from swarm_cafe.projects.store import migrated_store
 from swarm_cafe.providers import Provider
@@ -174,6 +175,28 @@ class ChangedMeanwhile(Exception):
     """What was found can't be saved: the gates or the repositories in the settings aren't those that it began with."""
 
 
+type Step = Literal["copying", "finding_out", "running", "saving"]
+
+
+@dataclass(frozen=True)
+class Reached:
+    """How far an import is. Only its page wants to know, so it's in a file of its own."""
+
+    step: Step
+    detail: str | None = None  # what is tried now, or why it waits
+    run: str | None = None  # that of its last agent
+
+    def write(self, file: Path) -> None:
+        write_whole(file, json.dumps(asdict(self)), 0o600)
+
+    @classmethod
+    def read(cls, file: Path) -> Reached:
+        try:
+            return cls(**json.loads(file.read_text(encoding="utf-8")))
+        except FileNotFoundError:  # it has just begun
+            return cls("copying")
+
+
 type ImportEnd = Ready | FailingTests | NeedsYourMachine | GaveUp | NotAdded
 
 
@@ -203,6 +226,7 @@ class With:
     clock: Callable[[], datetime]
     say: Callable[[str], None]
     ended: Callable[[], None]  # a thread of it has ended
+    changed: Callable[[], None] = lambda: None  # something was saved that no database has
 
 
 # ---- the import -----------------------------------------------------------------------------------------------------
@@ -238,6 +262,7 @@ class Import:
         self._repositories: tuple[Repository, ...] = () if self._done is None else self._done.repositories
         self._end: ImportEnd | None = None if self._done is None else self._done.end
         self._thread: threading.Thread | None = None
+        self._reached = Reached("copying")
 
     def go_on(self) -> ImportEnd | None:
         """Never waits. None: it isn't done."""
@@ -279,6 +304,14 @@ class Import:
 
     def _wait(self, why: str, *, account: bool = False) -> None:
         self._waits = _Waits(why, self._uses.clock(), self._project.of.sign_ins_saved(), account)
+        self._comes_to(self._reached.step, why)
+
+    def _comes_to(self, step: Step, detail: str | None = None, run: str | None = None) -> None:
+        """`run`: None for the one before."""
+        self._reached = Reached(step, detail, run or self._reached.run)
+        with suppress(OSError):  # it's only shown, so nothing ends for it
+            self._reached.write(self._home.reached)
+        self._uses.changed()
 
     def _run(self) -> None:
         try:
@@ -288,6 +321,7 @@ class Import:
                 if not self._is_behind(done):
                     done.write(self._home.done)
                     self._done = done
+                    self._comes_to("saving")
                     break
                 done.write(self._home.last)  # the project works on while somebody brings the two together
                 end = None if self.stop.is_set() else self._import()
@@ -295,7 +329,7 @@ class Import:
         except Stopped:
             pass
         except (Unreachable, SignInRefused) as error:
-            self._wait(str(error))
+            self._wait(for_the_website(error))
         except Wrong as error:  # you've changed the settings
             self._end = self._gave_up("; ".join(error.problems))
         except GitFailed as error:
@@ -327,6 +361,7 @@ class Import:
             halted, self._halted = self._halted, None
             return self._works_on_it(halted, account)
         forget(self._home.halted)  # it begins again
+        self._comes_to("copying")
         self._repositories = self._all_repositories()
         settings = self._settings()
         worktrees = self._worktrees(settings)
@@ -347,7 +382,7 @@ class Import:
         assert version is not None  # fetching it would have failed
         required = self._required()
         known = self._begin()
-        tries = _Tries(self._home, self._text(), settings, worktrees, version, self._uses, self.stop)
+        tries = _Tries(self._home, self._text(), settings, worktrees, version, self._uses, self.stop, self._comes_to)
         checkout = worktrees.reading(version)
         file = _next(self._home.runs, ".jsonl")
         return self._works_on_it(
@@ -366,6 +401,7 @@ class Import:
                 *(self.stop, self._uses.account.accounts, self._home.halted),
             )
             tries.of(run)
+            self._comes_to("finding_out", run=there.file.stem)
             role.file = run.file
             ending = run.work(role)
         finally:
@@ -472,8 +508,13 @@ class Import:
         globs = before.get("protected")
         if globs and len(before["repositories"]) == 1 < len(self._repositories):
             # the only one until now is the first of several, and then each glob begins with a name
-            text = with_value(text, "protected", [f"{self._repositories[0].name}/{glob}" for glob in globs])
-        return with_value(text, "repositories", repositories_of(self._repositories))
+            text = _with(text, "protected", [f"{self._repositories[0].name}/{glob}" for glob in globs])
+        there = {one["name"]: one for one in cast(list[dict[str, Any]], before.get("repositories") or [])}
+        its = repositories_of(self._repositories)
+        for at, one in enumerate(its):
+            if (yours := there.get(one["name"])) is not None:  # only what it needs can be new
+                its[at] = yours | ({"needs": one["needs"]} if "needs" in one else {})
+        return _with(text, "repositories", its)
 
     def _settings(self) -> Settings:
         uses = self._uses
@@ -642,7 +683,7 @@ class Import:
             )
             text = self._text()
             if self.new and found.branch_prefix is not None and _has_usual_prefix(text):
-                text = with_value(text, "branch_prefix", found.branch_prefix)
+                text = _with(text, "branch_prefix", found.branch_prefix)
             # no agent has to have kept what came while another one was at work
             then = _words(settings.files(name, self._home.begun.read_text()), requirements)
             files = {file: there for file, there in before.items() if not file.startswith(f"{GATES}/")}
@@ -671,6 +712,15 @@ class _Known:
     requirements: str
     gates: str | None  # the folder with a copy of them. None: there are none
     last: Last | None
+
+
+def _with(text: str, name: str, value: object) -> str:
+    """The text of a `project.yaml` with this setting. Raises `Wrong`, with what to do about it."""
+    try:
+        return with_value_at(text, (name,), value)
+    except CannotBeEdited:
+        how = f"Write `{name}` in project.yaml without & and *, each value where it belongs"
+        raise Wrong(f"The import can't change `{name}` in project.yaml the way it's written there. {how}") from None
 
 
 def _gates_among(files: Mapping[str, File]) -> dict[str, File]:
@@ -742,7 +792,9 @@ class _Tries:
         version: str,
         uses: With,
         stop: threading.Event,
+        comes_to: Callable[[Step, str | None], None],
     ):
+        """`comes_to`: hears what is tried."""
         self.last: dict[str, GateRun] = {}  # of what was tried last, by the gate
         self._home = home
         self._text_of_project = text
@@ -751,6 +803,7 @@ class _Tries:
         self._version = version
         self._uses = uses
         self._stop = stop
+        self._comes_to = comes_to
         self._given: Imported | None = None
         self._run: Alone | None = None
         parts = worktrees.parts(version)
@@ -788,7 +841,8 @@ class _Tries:
         try:
             text = self._text_of_project
             if raw.branch_prefix is not None:
-                text = with_value(text, "branch_prefix", raw.branch_prefix)
+                # only to see whether it can be one. How you wrote the file is nothing that the agent can change
+                text = yaml.safe_dump(yaml.safe_load(text) | {"branch_prefix": raw.branch_prefix})
             uses = (self._uses.shared, self._uses.providers)
             settings = read_project(
                 *(settings.name, text, gates, *uses),
@@ -822,6 +876,11 @@ class _Tries:
         more = [*own, *lines]
         return "\n".join([*more[:LINES], *(["…"] if len(more) > LINES else [])])
 
+    def _last_line(self, gate: str) -> str:
+        """What most of its work is in, when it's short."""
+        last = self.shown(gate).rpartition("\n")[2].strip()
+        return gate if last in ("", "…") else last
+
     # the gates
 
     def tried(self, given: Imported) -> Tried:
@@ -837,8 +896,12 @@ class _Tries:
 
     def _gate(self, gate: str) -> Tried:
         begun = self._uses.clock()
+        self._comes_to("finding_out" if gate == CHECK else "running", f"Trying {self._last_line(gate)}")
         try:
-            return self._tried(gate)
+            tried = self._tried(gate)
+            if not tried.ok:  # else the next one follows, or it's over
+                self._comes_to("finding_out", None)
+            return tried
         finally:
             assert self._run is not None
             self._run.not_its_time(self._uses.clock() - begun)

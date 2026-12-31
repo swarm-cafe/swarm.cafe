@@ -7,36 +7,65 @@ and the settings which projects there are.
 """
 
 import os
+import sqlite3
 import threading
-from collections.abc import Callable, Mapping, Sequence
+import uuid
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import ExitStack, closing, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from functools import partial
 from typing import IO, Any, Literal
+from urllib.parse import quote
 
 import yaml
 
-from swarm_cafe.chat.team import ASSISTANT
-from swarm_cafe.connectors.merge_requests import Refused, SignInRefused, Unreachable
+from swarm_cafe import letters
+from swarm_cafe.chat.chat import Place, Post, React, Seen
+from swarm_cafe.chat.saving import refusal
+from swarm_cafe.chat.team import ASSISTANT, HELP, HUMAN, Team
+from swarm_cafe.connectors.merge_requests import Refused, SignInRefused, Unreachable, for_the_website
 from swarm_cafe.core.core import Core
+from swarm_cafe.core.inputs import NotAllowed
 from swarm_cafe.core.shown import sending
+from swarm_cafe.core.steps import known as known_input
 from swarm_cafe.home import Damaged, Home, ProjectHome, remove_folder, write_whole
+from swarm_cafe.packaged import docs
 from swarm_cafe.projects import archive
 from swarm_cafe.projects.accounts import Accounts, Asks, OneAccount, Refusals
 from swarm_cafe.projects.adding import CanBeAdded, CanNot, Reach, try_out
 from swarm_cafe.projects.adding import Known as There
 from swarm_cafe.projects.adopting import adopted_in
 from swarm_cafe.projects.backup import Backup
+from swarm_cafe.projects.changing import (
+    NOT_HERE,
+    FileChanged,
+    FileName,
+    InUse,
+    ScriptName,
+    nothing_changes,
+    path_of,
+    script,
+    seen,
+    setting,
+    text_of,
+    told,
+)
 from swarm_cafe.projects.commands import (
     CLOSED,
     COMES_BACK,
     Order,
     ProjectShown,
     Register,
+    Yours,
+    adopted_of,
+    adopted_since,
+    cannot_be_done,
     check_that_git_knows_you,
     orders,
     says_adopted,
 )
+from swarm_cafe.projects.editing import CannotBeEdited
 from swarm_cafe.projects.help import Answering, Help
 from swarm_cafe.projects.importing import (
     ChangedMeanwhile,
@@ -50,17 +79,19 @@ from swarm_cafe.projects.importing import (
     With,
 )
 from swarm_cafe.projects.looking import SUITE, Look, Looks, service_of
-from swarm_cafe.projects.outages import Outages, Reached
+from swarm_cafe.projects.outages import Outages, Reached, refused_now
+from swarm_cafe.projects.secrets import without_secrets
 from swarm_cafe.projects.settings import (
+    Way,
     project_text,
     repositories_of,
     repository_from,
     shared_of,
     usual_tools,
-    with_value,
+    with_value_at,
     write_project,
 )
-from swarm_cafe.projects.store import ProjectState, Refusal, SharedStore, migrated_store, usable
+from swarm_cafe.projects.store import ProjectState, Refusal, SharedStore, migrated_store, only_reading, usable
 from swarm_cafe.projects.takeover import OLD, lacks, read_the_lines
 from swarm_cafe.projects.turns import Turns
 from swarm_cafe.providers import Provider
@@ -70,12 +101,12 @@ from swarm_cafe.repo.worktrees import Worktrees
 from swarm_cafe.runner.commands import listed
 from swarm_cafe.runner.containers import Containers, ContainersFailed, Mount
 from swarm_cafe.runner.crew import Thinker
+from swarm_cafe.runner.desk import Desk
 from swarm_cafe.runner.gates import Turnstile
 from swarm_cafe.runner.machine import environment, machine_of
-from swarm_cafe.runner.roles.assistant import DOCS
 from swarm_cafe.runner.service import Contact, OnGitHub, Pauses
 from swarm_cafe.runner.swarm import WAIT, Swarm, fetch_main
-from swarm_cafe.settings import ONLY_REMOTES, Repository, Settings, Wrong, is_folder
+from swarm_cafe.settings import ONLY_REMOTES, SCRIPTS, Repository, Settings, Wrong, is_folder, team_of
 from swarm_cafe.store.db import OlderSchema, Store, StoreInUse, reading, take_lock
 from swarm_cafe.store.versions import CHAIN, Chain
 
@@ -83,7 +114,14 @@ IDLE = 1.0  # seconds that it waits while nothing runs
 _PATIENCE = 10.0  # seconds that what is done beside the loop gets when the swarm stops, such as building an image
 _FAILED = "import_failed "  # how the key of what you're told about one begins
 _DELETED = "deleted "  # and of one that is gone
+IMPORTED, NOT_ADDED = "imported ", "not added "  # and of how an import ended
+ORDER = "order "  # and of what came of something you asked for
 _WAITS = "It waits for a service that it needs before it can start"
+_NOBODY_WORKS: dict[ProjectState, str] = {  # of one that is being deleted, nothing is `known`
+    "importing": "it's still being imported",
+    "import_failed": "its import needs your answer in #help",
+    "archived": "it's archived",
+}
 
 
 @dataclass(frozen=True)
@@ -108,7 +146,7 @@ class _KeepsOut(Exception):
     ):
         """`again`: it's worth another try while the swarm runs. `about`: what tells the problems from others, when
         their texts are different each time."""
-        super().__init__("\n".join([*problems, *(f"{_WAITS}. {one.error}" for one in troubles)]))
+        super().__init__("\n".join([*problems, *(f"{_WAITS}. {for_the_website(one.error)}" for one in troubles)]))
         self.problems = "\n".join(problems)
         self.troubles = {one.where: one.error for one in reversed(troubles)}  # the first one of each counts
         self.again = again or bool(troubles)
@@ -209,9 +247,11 @@ class Projects:
         *,
         holder: str = "",
         chain: Chain = CHAIN,
+        changed: Callable[[], None] = lambda: None,
     ):
         """`containers`: those of a project of a namespace. Without a project, they belong to none. `looks`: at
-        whether a project is ready. `holder`: what the lock of each database says about this process.
+        whether a project is ready. `holder`: what the lock of each database says about this process. `changed`: is
+        called after each transaction of a project.
 
         Raises `Wrong` when the shared settings are."""
         self._home = home
@@ -223,17 +263,22 @@ class Projects:
         self._looks = looks
         self._holder = holder
         self._chain = chain
+        self._changed = changed
         self._register = Register(home, looks, shared.projects)
+        self.in_use = InUse(providers)  # for the website, which says what only counts from the next start
+        self.in_use.reads(home, None)
         settings = shared_of(home, providers)
         self._stop_waiting = threading.Event()
+        self.asks: Desk[Projects] = Desk(self, self._stop_waiting)  # for other threads, such as the website's
         self._turns = Turns(settings.limits.coders)
+        self._port = settings.port
         self._turnstile = Turnstile(settings.slots)
         of_none, usual = containers(home.namespace, None), (home.trials / "cache", usual_tools())
         self._thinker = Thinker(of_none, home.thinker, *usual)
         asks = Asks(providers, self._thinker, self._stop_waiting.set)
         self._accounts = Accounts(home, clock, say, shared, asks)
         self.help = Help(shared, clock)
-        sees = tuple(Mount(folder) for folder in DOCS)
+        sees = tuple(Mount(folder) for folder in docs())
         lives = Thinker(of_none, home.help / "agent", *usual, name=ASSISTANT, sees=sees)
         given = (providers, self._accounts, settings, clock, say)
         self._answering = Answering(home, self.help, lives, *given, self, self._stop_waiting)
@@ -254,6 +299,7 @@ class Projects:
                 clock,
                 say,
                 self._stop_waiting.set,
+                changed,
             ),
         )
         self._imports: dict[str, Import] = {}
@@ -300,8 +346,9 @@ class Projects:
 
     def tick(self) -> bool:
         """Every project's loop once, and the shared work. False: nothing runs, and nothing can. It never waits."""
-        self._stop_waiting.clear()
+        self._stop_waiting.clear()  # before anything else, so nothing that comes meanwhile is missed
         works = self._took_turn = False
+        self.asks.work_off(0)
         self._accounts.look(self._clock())
         self._do_what_you_asked_for()
         for name, there in list(self._open.items()):
@@ -330,21 +377,28 @@ class Projects:
         works |= self._look_beside()
         works |= self._answering.tick()
         self._say_that_it_runs()
-        self._outages.look(self._reached())
+        self._look_at_the_services()
         self._backup.look()
         return works
 
-    def run(self, stop: threading.Event) -> None:
-        """Until `stop` is set. Then it stops everything, and returns when that is saved."""
+    def run(self, stop: threading.Event, stops_first: Callable[[], None] = lambda: None) -> None:
+        """Until `stop` is set. Then it stops everything, and returns when that is saved. `stops_first`: ends what asks
+        this loop. `wake` makes it notice at once that it has to stop."""
         try:
             while not stop.is_set():
                 works = self.tick()
-                if not works:
-                    stop.wait(IDLE)
-                elif not self._took_turn:
-                    self._stop_waiting.wait(WAIT)
+                if stop.is_set() or works and self._took_turn:
+                    continue
+                self._stop_waiting.wait(WAIT if works else IDLE)
         finally:
-            self.stop()
+            try:
+                stops_first()
+            finally:
+                self.stop()
+
+    def wake(self) -> None:
+        """Its loop doesn't wait any longer for something to happen. From any thread."""
+        self._stop_waiting.set()
 
     def stop(self) -> None:
         """Ends everything that runs, and returns when it's saved and no container is left."""
@@ -364,7 +418,138 @@ class Projects:
         self._thinker.stop()
         self._backup.stop()
 
-    # ---- what you ask for with a command ----------------------------------------------------------------------------
+    # ---- what you write on the website -------------------------------------------------------------------------------
+
+    def write(self, project: str | None, given: Post | React | Seen) -> int | None:
+        """Gives back its number once it's saved, the first one when it's known already. None: the project doesn't run,
+        so it's in its mailbox. `project`: None for `#help`. Raises `Refusal` and `NotAllowed`."""
+        if project is None:
+            return self.help.write(given)
+        known = self._register.known(project)
+        if why := _NOBODY_WORKS.get(known.state):
+            raise Refusal(f"nobody works in {project}, since {why}")
+        there = self._open.get(project)
+        if there is not None and not there.halting:
+            return there.swarm.write(given)
+        return self._leave_in_mailbox(project, given)
+
+    def answer_import(self, project: str, text: str) -> None:
+        """What you say about an import that waits for it, in its thread in `#help`. Then it begins again. Raises
+        `Refusal` and `NotAllowed`."""
+        self._register.known(project)
+        key = self._asked_you.get(project)
+        if key is None or self._shared.answers(key):
+            raise Refusal(f"the import of {project} doesn't wait for an answer now")
+        self.help.write(Post(uuid.uuid4().hex, HUMAN, Place(HELP, self._shared.told(key)), text))
+
+    def yours(self, stop: threading.Event) -> Yours:
+        """What you can do with your projects, for a thread of the website. `stop`: ends what waits for a remote."""
+
+        def left() -> None:
+            self._changed()
+            self._stop_waiting.set()
+
+        return Yours(self._home, self._looks, stop, left)
+
+    def change(self, project: str | None, file: FileName, path: Way, value: Any, was: str) -> str:
+        """One setting, in a commit of its own. `project`: None for what all of them share. `was`: `seen` of the file
+        that you've looked at. Gives back the new one. Raises `FileChanged`, `WrongAt` and `Refusal`."""
+        self._can_change(project)
+        adopted = None if project is None else self._adopted(project)
+        how = setting(self._home, project, file, path, value, self._providers, adopted)
+        return self._write(project, file, how, told(path), was)
+
+    def change_script(self, project: str, name: ScriptName, text: str, was: str) -> str:
+        """What a gate runs, or what has to be observed when something is merged. As `change`."""
+        self._can_change(project)
+        there = path_of(self._home, project, name)
+        if name in SCRIPTS and not there.exists():
+            settings, _ = self._looks.read(self._home.project(project), folders=True)
+            names = set[str]() if settings is None else {one.name for one in settings.repositories}
+            if names and names <= set(self._adopted(project) or ()):
+                raise Refusal(f"{project} says in its own repository how it's checked, so it has no script here")
+        return self._write(project, name, script(name, text), name, was)
+
+    def _can_change(self, project: str | None) -> None:
+        if project is not None and (why := nothing_changes(project, self._register.known(project).state)) is not None:
+            raise Refusal(why)
+
+    def _write(
+        self, project: str | None, file: FileName | ScriptName, how: Callable[[str], str], what: str, was: str
+    ) -> str:
+        path, now = path_of(self._home, project, file), was
+
+        def new(there: bytes | None) -> bytes:
+            nonlocal now
+            if seen(there or b"") != was:
+                raise FileChanged
+            data = how(text_of(there or b"")).encode()
+            now = seen(data)
+            return data
+
+        name = str(path.relative_to(self._home.settings))
+        try:
+            self._backup.settings.write(name, new, f"{name}: {what} was changed on the website")
+        except GitFailed as failed:
+            raise _not_saved(failed) from None
+        else:
+            return now
+        finally:
+            self._changed()  # also when somebody else has changed the file, so that you see that
+
+    def _adopted(self, project: str) -> Collection[str] | None:
+        """Which of its repositories are. None: nobody knows it, or it doesn't matter."""
+        its = self._home.project(project)
+        settings, _ = self._looks.read(its, folders=True)
+        if settings is None or (its.settings / OLD).exists():
+            return None
+        there = self._open.get(project)
+        if there is None or there.halting:
+            return adopted_of(its, settings.repositories)
+        return adopted_since(there.swarm.adopted, there.swarm.repositories, settings.repositories)
+
+    def back_up_nowhere(self) -> None:
+        """No change is pushed any more. What the remote has stays there. Raises `Refusal`."""
+        try:
+            self._name_backup(None)
+        except GitFailed as failed:
+            raise _not_saved(failed) from None
+        except CannotBeEdited:
+            raise Refusal(NOT_HERE) from None
+        finally:
+            self._changed()
+
+    def _name_backup(self, address: str | None) -> None:
+        def new(there: bytes | None) -> bytes:
+            return with_value_at(text_of(there or b""), ("backup",), address).encode()
+
+        what = "The settings aren't backed up any more" if address is None else "The settings are backed up"
+        self._backup.settings.write(self._home.shared.name, new, what)
+        self._backup.name(address)
+
+    def _leave_in_mailbox(self, name: str, given: Post | React | Seen) -> int | None:
+        """Its number when it's saved already. What could never be taken is refused now."""
+        home = self._home.project(name)
+        waiting = letters.read(home.chat)
+        with only_reading(home.database, home.copies, self._home, self._chain) as con:
+            if con is not None and (number := known_input(con, given.id)) is not None:
+                return number
+            if not isinstance(given, Seen) and (why := _refusal(con, team_of(home), given)) is not None:
+                raise NotAllowed(why)
+        if all(one.id != given.id for one in waiting):
+            letters.put(home.chat, letters.packed(given), given.id)
+            self._changed()
+        return None
+
+    def _not_taken(self, name: str, given: Post | React | Seen, why: str) -> None:
+        """What waited in the mailbox of a project is wrong now. `#help` keeps the text, but nothing secret."""
+        if isinstance(given, Post):
+            place = given.place
+            what = f"message in #{place.channel}" if place.ticket is None else f"comment on ticket {place.ticket}"
+            text = f"Your {what} of {name} couldn't be taken: {why}. It said: {without_secrets(given.text)}"
+            self._shared.tell(f"not taken {name} {given.id}", text)
+
+    # ---- what you ask for on the website ----------------------------------------------------------------------------
 
     def _do_what_you_asked_for(self) -> None:
         """What can't be done yet stays for the next time, with all that comes after it for the same project."""
@@ -377,10 +562,11 @@ class Projects:
             try:
                 said = None if again and self._was_done(order) else self._do(order)
             except Exception as error:  # whatever it is, it would stop the next start too
-                said = f"You asked to {order}. That can't be done: {_named(error)}"
+                said = f"{cannot_be_done(str(order))}. That can't be done: {_named(error)}"
             if said is not None:
-                self._tell(f"order {order.id}", said)
+                self._tell(f"{ORDER}{order.id}", said)
             file.unlink()
+            self._changed()
 
     def _do(self, order: Order) -> str | None:
         """What you're told about it at once. Raises `Refusal`."""
@@ -399,9 +585,7 @@ class Projects:
             case "delete":
                 self.delete(order.project, order.typed)
             case "backup":
-                text = self._home.shared.read_text(encoding="utf-8")
-                write_whole(self._home.shared, with_value(text, "backup", order.address), 0o644)
-                self._backup.name(order.address)
+                self._name_backup(order.address)
         return None
 
     def _was_done(self, order: Order) -> bool:
@@ -566,8 +750,9 @@ class Projects:
             if new:
                 self._shared.forget(name)
                 self._several = len(self._register.names()) > 1
+            self._changed()
 
-        self._tell(f"not added {name} since {since}: {text}", text)
+        self._tell(f"{NOT_ADDED}{name} since {since}: {text}", text)
         self._do_beside(name, remove, then)
 
     def _save_import(self, name: str) -> None:
@@ -580,12 +765,13 @@ class Projects:
             elif wrong is not None:
                 self._import_failed(name, f"What the import found couldn't be saved. {_named(wrong)}")
             else:
-                self._tell(f"imported {name} {one.id}", text)
+                self._tell(f"{IMPORTED}{name} {one.id}", text)
             if wrong is None or not one.new:
                 self._out.pop(name, None)
                 self._shared.comes_to(name, "ready")
                 if wrong is None:  # and only now, since the next start does all of this again until then
                     self._home.project(name).importing.throw_away()
+                    self._changed()
                 self._get_ready(name)
 
         self._do_beside(name, lambda _: one.save(self._holder, self._chain), then)
@@ -599,6 +785,7 @@ class Projects:
                     self._shared.comes_to(name, "importing")
                 self._home.project(name).importing.failed.unlink(missing_ok=True)
                 self._import(name)
+                self._changed()
 
     def _go_on_adding(self, name: str) -> None:
         """What a start finds of repositories that were being added to a project that works."""
@@ -883,6 +1070,13 @@ class Projects:
         }
         return Refusals(self._accounts.troubles(), services)
 
+    def _look_at_the_services(self) -> None:
+        reached = self._reached()
+        self._outages.look(reached)
+        if (refused := refused_now(reached)) != self.in_use.refused:
+            self.in_use.refused = refused
+            self._changed()
+
     def _reached(self) -> list[Reached]:
         reached = [Reached(there.swarm.contact, there.swarm.where) for there in self._open.values()]
         return [*reached, *(Reached(out.contact, "") for out in self._out.values())]
@@ -986,7 +1180,9 @@ class Projects:
                 # it can only be read, for which its database needs the tables of this version
                 self._migrated(project, lock, stop).close()
                 raise needs
+            self.in_use.reads(project.of, name)  # also when it can't start with them
             found = self._is_ready(project, looks, stop, before)
+            self.in_use.reads(project.of, name)
             settings, wrong = looks.read(project)
             if settings is None:  # it was changed since
                 raise Refusal("\n".join(wrong))
@@ -1012,7 +1208,7 @@ class Projects:
             raise _KeepsOut([str(used)], again=True) from None
 
     def _migrated(self, project: ProjectHome, lock: IO[str], stop: threading.Event | None = None) -> Store:
-        return migrated_store(project, lock, self._clock(), self._say, self._chain, stop)
+        return migrated_store(project, lock, self._clock(), self._say, self._chain, stop, self._changed)
 
     def _says_of(self, name: str) -> Callable[[str], None]:
         return lambda text: self._say(f"{name}: {text}" if self._several else text)
@@ -1072,6 +1268,9 @@ class Projects:
                 thinker=self._thinker,
                 turnstile=self._turnstile,
                 github=ready.github,
+                not_taken=partial(self._not_taken, project.name),
+                mailbox_changed=self._changed,
+                pages=f"http://localhost:{self._port}/p/{quote(project.name, safe='')}",
             )
             for central, error in ready.answers:  # so that `Outages` hears of it
                 central.noted(error)
@@ -1153,10 +1352,24 @@ def _kept_out_by(looks: Sequence[Look], *, has_code: bool) -> _KeepsOut | None:
     return _KeepsOut(problems, [trouble for _, trouble in there], again=again, about=about)
 
 
+def _refusal(con: sqlite3.Connection | None, team: Team, given: Post | React) -> str | None:
+    """Why it can never be taken. While the settings don't say who is in the team, any tag can be right, and any channel
+    while they don't say which there are."""
+    if isinstance(given, Post) and not team.members:
+        given = replace(given, text=given.text.replace("@", ""))
+    if isinstance(given, Post) and team.unknown and (channel := given.place.channel) is not None:
+        team = replace(team, channels={channel: (), **team.channels})
+    return refusal(con, team, given)
+
+
 def _clean(containers: Containers) -> None:
     """Also what a run that has crashed left."""
     with suppress(ContainersFailed):  # the next start does it
         containers.clean()
+
+
+def _not_saved(failed: GitFailed) -> Refusal:
+    return Refusal(f"The change couldn't be committed, so it isn't saved. {failed}")
 
 
 def _named(error: Exception) -> str:
@@ -1173,6 +1386,8 @@ def _named(error: Exception) -> str:
         _KeepsOut,
         Wrong,
     )
+    if isinstance(error, Damaged):
+        return error.on_the_website
     if isinstance(error, known):
-        return str(error)
+        return for_the_website(error)
     return f"{type(error).__name__}: {error}"

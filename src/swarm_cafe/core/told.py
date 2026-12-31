@@ -4,6 +4,7 @@ import json
 import sqlite3
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from urllib.parse import quote
 
 from swarm_cafe.chat.reading import Place
 from swarm_cafe.chat.team import GENERAL, HUMAN, Team, for_wishes, tag_of
@@ -42,36 +43,38 @@ class Told:
     wakes: str | None = None  # the role of somebody who has to do something about it
 
 
+def refused(con: sqlite3.Connection) -> list[int]:
+    """The tickets whose step the database refused. Only the swarm that runs knows them, but it has saved why."""
+    return [row[0] for row in con.execute("SELECT id FROM ticket WHERE waits_for GLOB ?", (f"{BUG}*",))]
+
+
 def told(
     con: sqlite3.Connection,
     machines: Mapping[Level, Machine],
     refused: Collection[int],
-    option: str,
-    team: Team | None,
+    pages: str,
+    team: Team,
     stopped: Sequence[Place] = (),
 ) -> list[Told]:
-    """`option`: what a command needs to be about this project. `stopped`: where employees have reached the limit.
-
-    `team`: None when the settings can't be read, and then every employee counts as one of it.
-    """
+    """`pages`: the address of the project's pages on the website, where a thread is found. `stopped`: where employees
+    have reached the limit."""
     return [
-        *_merged(con, option, team),
+        *_merged(con, team),
         *_cancelled(con),
-        *_asked(con, machines, refused, option),
-        *_undecided(con, machines, refused, option),
-        *_nobody_woke_up(con, option),
-        *_nobody_answered(con, option, team),
-        *_stopped(con, stopped, option),
+        *_asked(con, machines, refused),
+        *_undecided(con, machines, refused),
+        *_nobody_woke_up(con, pages),
+        *_nobody_answered(con, pages, team),
+        *_stopped(con, stopped, pages),
     ]
 
 
-def _merged(con: sqlite3.Connection, option: str, team: Team | None) -> list[Told]:
+def _merged(con: sqlite3.Connection, team: Team) -> list[Told]:
     query = """SELECT t.id, o.id, o.sent_at IS NOT NULL FROM ticket t
       LEFT JOIN outbox o ON o.id = 'moved-' || t.step || '-' || t.id
       WHERE t.level = 'epic' AND t.state = 'done' ORDER BY t.step DESC LIMIT ?"""
     epics = [tuple(row) for row in con.execute(query, (MERGED,))][::-1]
-    write = f'`swarmcafe chat{option} write "#{for_wishes(team)}" "<what you want>"`'
-    how = f"What you want next is a new epic: {write}."
+    how = f"What you want next is a new epic: write it in #{for_wishes(team)}."
     return [
         Told(
             f"merged-{epic}",
@@ -131,9 +134,7 @@ def _place(row: sqlite3.Row) -> Place:
     return Place(row["channel"], row["thread"], row["ticket"])
 
 
-def _asked(
-    con: sqlite3.Connection, machines: Mapping[Level, Machine], refused: Collection[int], option: str
-) -> list[Told]:
+def _asked(con: sqlite3.Connection, machines: Mapping[Level, Machine], refused: Collection[int]) -> list[Told]:
     """What waits for you, unless you've said something about it that is still being decided."""
     deciding = {question.ticket for question in questions(con, machines, refused) if question.transitions}
     rows = con.execute(
@@ -147,13 +148,13 @@ def _asked(
             text = f"{_named(con, ticket)} can't go on: {reason}. {how}"
             found.append(Told(f"bug-{ticket}-{reason}", text, place=Place(ticket=ticket)))
         elif ticket not in deciding:
-            found += _asks_you(con, stored.load(con, ticket), option)
+            found += _asks_you(con, stored.load(con, ticket))
     return found
 
 
-def _asks_you(con: sqlite3.Connection, facts: Facts, option: str) -> list[Told]:
+def _asks_you(con: sqlite3.Connection, facts: Facts) -> list[Told]:
     me = facts.ticket
-    name, how = _named(con, me.id), f'`swarmcafe chat{option} write "#{me.id}" "<your answer>"`'
+    name, how = _named(con, me.id), f"answer in #{me.id}"
     missing = not_agreed(facts) if me.level == Level.EPIC and unwritten(facts) is None else None
     if missing is not None and me.state in (State.BACKLOG, State.READY, State.PRODUCT_REVIEW):
         query = (
@@ -161,38 +162,37 @@ def _asks_you(con: sqlite3.Connection, facts: Facts, option: str) -> list[Told]:
         )
         written = con.execute(query, (me.id,)).fetchone()[0]
         what = "is written" if me.state == State.BACKLOG else "was changed"
-        read = f"Read it with `swarmcafe tickets{option} {me.id}`, and say yes or what should be different: {how}."
-        return [Told(f"agree-{me.id}-{written}", f"{name} {what}, and it waits until you agree to it. {read}")]
+        say = f"Yes, or what should be different: {how}."
+        return [Told(f"agree-{me.id}-{written}", f"{name} {what}, and it waits until you agree to it. {say}")]
     waits = waits_for_you(facts)
     if waits not in ("approval", "answer"):
         return []
     if me.kind == WAIT:
-        return [_wait(con, me.id, name, option)] if facts.epic.state == State.RELEASE else []
+        return [_wait(con, me.id, name)] if facts.epic.state == State.RELEASE else []
     assert facts.question is not None
     key, here = f"question-{facts.question.id}", Place(ticket=me.id)
     if waits == "approval":
         what = "has passed everything, and waits for your approval before it's merged"
-        text = f"{name} {what}. Say yes or what should be different first: {how}.{_half_way(facts)}"
+        text = f"{name} {what}. Yes, or what should be different first: {how}.{_half_way(facts)}"
         return [Told(key, text, place=here)]
     by = "the swarm" if facts.question.role == SWARM else f"the {(facts.question.role or '').replace('_', ' ')}"
     there = shown.passed_on(con, facts.question.id)
     why = f" The {there[-1].by.replace('_', ' ')} passed it on to you: {there[-1].why}." if there else ""
     if there and there[-1].by == SWARM:
         why = f" Whoever was asked first couldn't answer: {there[-1].why}."
-    text = f"{name} waits for your answer. It's {by} who asks: {facts.question.text}{why} Answer: {how}."
+    text = f"{name} waits for your answer. It's {by} who asks: {facts.question.text}{why} {how.capitalize()}."
     text += _half_way(facts) if me.level == Level.EPIC else ""
     by_the_swarm = SWARM in (facts.question.role, *(one.by for one in there[-1:]))  # else an employee wrote it there
     # you can pass it on, and be asked again
     return [Told(f"{key}-{len(there)}", text, place=here if by_the_swarm else None)]
 
 
-def _wait(con: sqlite3.Connection, task: int, name: str, option: str) -> Told:
+def _wait(con: sqlite3.Connection, task: int, name: str) -> Told:
     """Once, when it begins. It ends when you say so, also when it has a command that looks for it."""
     command = con.execute("SELECT command FROM current_place WHERE task = ?", (task,)).fetchone()[0]
     looks = "" if command is None else f" The swarm goes on by itself once `{command}` succeeds."
-    how = f'`swarmcafe chat{option} write "#{task}" "It\'s there"`'
     text = f"{name} waits for something outside of the swarm: {shown.what_it_waits_for(con, task)}.{looks}"
-    text += f" When it's there, say so: {how}."
+    text += f" When it's there, say so in #{task}."
     return Told(f"wait-{task}", text, place=Place(ticket=task))
 
 
@@ -218,9 +218,7 @@ def _are(names: Sequence[str]) -> str:
     return "is" if len(names) == 1 else "are"
 
 
-def _undecided(
-    con: sqlite3.Connection, machines: Mapping[Level, Machine], refused: Collection[int], option: str
-) -> list[Told]:
+def _undecided(con: sqlite3.Connection, machines: Mapping[Level, Machine], refused: Collection[int]) -> list[Told]:
     found: list[Told] = []
     for question in questions(con, machines, refused):
         if question.review:
@@ -234,19 +232,19 @@ def _undecided(
             found.append(Told(f"undecided-{question.id}", text, place=Place(ticket=question.ticket)))
         elif len(failed) >= TRIES:
             what = f"The model couldn't decide {TRIES} times what was said about it: {failed[-1].why}"
-            write = f'`swarmcafe chat{option} write "#{question.ticket}" "<your answer>"`'
-            how = f"say it in other words: {write}"
+            how = f"say it in other words in #{question.ticket}"
             text = f"{_named(con, question.ticket)} waits. {what}. To go on, {how}. Or start the swarm again"
             here = Place(ticket=question.ticket)
             found.append(Told(f"undecided-{question.id}", f"{text}, which tries it again.", place=here))
     return found
 
 
-def _nobody_woke_up(con: sqlite3.Connection, option: str) -> list[Told]:
+def _nobody_woke_up(con: sqlite3.Connection, pages: str) -> list[Told]:
     """The last call to a model failed, and so did all others about each of its messages, too often."""
     last = "SELECT max(id) FROM run WHERE chat = 'call' AND how IN ('handed_in', 'failed')"
     rows = con.execute(
-        f"""SELECT m.id, m.text, r.why, (SELECT count(*) FROM chat_shown o JOIN run f ON f.id = o.run
+        f"""SELECT m.id, m.channel, m.thread, m.ticket, m.text, r.why,
+            (SELECT count(*) FROM chat_shown o JOIN run f ON f.id = o.run
             WHERE o.message = m.id AND f.chat = 'call' AND f.how = 'failed') AS failed
           FROM run r JOIN chat_shown s ON s.run = r.id JOIN chat_message m ON m.id = s.message
           WHERE r.id = ({last}) AND r.how = 'failed' ORDER BY m.id"""
@@ -255,7 +253,7 @@ def _nobody_woke_up(con: sqlite3.Connection, option: str) -> list[Told]:
         return []
     what = f"A model couldn't say {TRIES} times who has to wake up for new messages in the chat: {rows[-1]['why']}"
     waits = "\n".join(f"- {row['text']}" for row in rows)
-    how = f'start the swarm again, or write something new: `swarmcafe chat{option} write "#general" "<anything>"`'
+    how = f"start the swarm again, or write something new, such as in {_where(_place(rows[-1]), pages)}"
     text = f"{what}. Nobody answers these until then:\n{waits}\nTo try it again, {how}."
     return [_about_the_swarm(f"nobody-woke-up-{rows[-1]['id']}", text)]
 
@@ -265,7 +263,7 @@ def _about_the_swarm(key: str, text: str) -> Told:
     return Told(key, text, place=Place(GENERAL), author=ENGINEERING_MANAGER)
 
 
-def _nobody_answered(con: sqlite3.Connection, option: str, team: Team | None) -> list[Told]:
+def _nobody_answered(con: sqlite3.Connection, pages: str, team: Team) -> list[Told]:
     """All sessions of an employee about these messages failed, and too often. It's told in each of their threads.
 
     Who isn't in the team any more is left out, since nobody can write to it.
@@ -278,7 +276,7 @@ def _nobody_answered(con: sqlite3.Connection, option: str, team: Team | None) ->
             AND NOT EXISTS (SELECT 1 FROM chat_handled WHERE employee = w.employee AND message = m.id)
           GROUP BY w.employee, m.id ORDER BY m.id"""
     ).fetchall()
-    rows = [row for row in every if team is None or team.named(row["employee"])]
+    rows = [row for row in every if team.named(row["employee"])]
     found: list[Told] = []
     for last, place in sorted({(row["last"], _place(row)) for row in rows}, key=lambda one: one[0]):
         there = [row for row in rows if (row["last"], _place(row)) == (last, place)]
@@ -286,16 +284,16 @@ def _nobody_answered(con: sqlite3.Connection, option: str, team: Team | None) ->
             continue
         name, why = there[0]["employee"], con.execute("SELECT why FROM run WHERE id = ?", (last,)).fetchone()[0]
         waits = "\n".join(f"- {row['text']}" for row in there)
-        again = f'`swarmcafe chat{option} write {there[-1]["id"]} "@{tag_of(name)} <anything>"`'
-        text = f"{name} couldn't answer {place} {TRIES} times: {why}. These messages wait until then:\n{waits}"
-        how = f"To try it again, start the swarm again, or write to {name} again: {again}."
+        text = f"{name} couldn't answer {_in(place)} {TRIES} times: {why}. These messages wait until then:\n{waits}"
+        again = f"write to `@{tag_of(name)}` again in {_where(place, pages)}"  # as code, so it's no tag here
+        how = f"To try it again, start the swarm again, or {again}."
         # without the run, since each start of the swarm tries it again, and it's still the same problem
         key = f"nobody-answered-{tag_of(name)}-{there[-1]['id']}"
         found.append(Told(key, f"{text}\n{how}", place=place))
     return found
 
 
-def _stopped(con: sqlite3.Connection, places: Sequence[Place], option: str) -> list[Told]:
+def _stopped(con: sqlite3.Connection, places: Sequence[Place], pages: str) -> list[Told]:
     """Once for each time that you've written nothing there for so long."""
     found: list[Told] = []
     for place in places:
@@ -303,9 +301,8 @@ def _stopped(con: sqlite3.Connection, places: Sequence[Place], option: str) -> l
         query = f"SELECT coalesce(max(id), 0) FROM chat_message WHERE {which} = ? AND author = ?"
         key = f"limit-{which}-{number}-{con.execute(query, (number, HUMAN)).fetchone()[0]}"
         said = con.execute("SELECT 1 FROM event WHERE input = ?", (f"{TOLD}{key}",)).fetchone() is not None
-        where = number if place.ticket is None else f'"#{number}"'
-        what = f"The employees have written so much {place} without a word from you that nobody wakes up any more"
-        how = f'To let them go on there, write something: `swarmcafe chat{option} write {where} "<anything>"`'
+        what = f"The employees have written so much {_in(place)} without a word from you that nobody wakes up any more"
+        how = f"To let them go on, write something in {_where(place, pages)}"
         text = f"{what}. The work on tickets goes on. {how}."
         found.append(Told(key, text, said=said, place=place, author=ENGINEERING_MANAGER))
     return found
@@ -314,7 +311,18 @@ def _stopped(con: sqlite3.Connection, places: Sequence[Place], option: str) -> l
 def _named(con: sqlite3.Connection, ticket: int) -> str:
     there = shown.place(con, ticket)
     assert there is not None
-    return f"{there.level} {ticket}, {shown.title(con, ticket)},"
+    return f"{there.level} #{ticket}, {shown.title(con, ticket)},"
+
+
+def _in(place: Place) -> str:
+    return str(place) if place.ticket is None else f"on #{place.ticket}"
+
+
+def _where(place: Place, pages: str) -> str:
+    """As the website makes a link of it: the number of a ticket, or the address of a thread."""
+    if place.ticket is not None:
+        return f"#{place.ticket}"
+    return f"{pages}/channels/{quote(place.channel or '', safe='')}/{place.thread}"
 
 
 # ---- what somebody has done -----------------------------------------------------------------------------------------

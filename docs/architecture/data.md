@@ -98,7 +98,8 @@ Epics, stories and tasks are the same kind of record. Each project counts its ow
 - A message is either in a thread of a channel, which is named after its first message, or a comment on a ticket. Both
   are saved in the same way, whatever chat or board is connected.
 - With each tag, whether it wakes up whom it names.
-- Up to where you have read each thread and each ticket's comments, and what in Activity still waits for your answer.
+- Up to where you have read each thread and each ticket's comments. What in Activity waits for your answer isn't saved, but worked
+  out from the tickets, the messages and the accounts.
 - Who had to wake up for a message, by a tag or by which call to a model.
 - For which messages it's settled who wakes up without a tag, by a call or because nobody could.
 - What each call was about and each session got to read, and the threads that an open session holds.
@@ -160,7 +161,8 @@ Epics, stories and tasks are the same kind of record. Each project counts its ow
   - `projects/<project>/`: the project's database, its clone, its worktrees and the output of its runs.
   - `shared.db`: the swarm's own database, with the state of each project and the chat of `#help`.
   - `help/`: the records of the assistant's sessions, and what you wrote in `#help` until the swarm has taken it in.
-- They are files that you can read and edit. The website changes the same ones.
+- They are files that you can read and edit. The website changes the same ones, and only the changed value, so your comments
+  stay.
 - The folder `settings` is a Git repository. The swarm commits every change there, also what you change by hand: at the next
   start, or before an epic changes a gate. So the version before is always in the history, also when yours is wrong.
 - Once `backup` in `shared.yaml` names a remote, each commit is pushed there. A push that fails stops nothing: you're told once
@@ -177,8 +179,8 @@ Epics, stories and tasks are the same kind of record. Each project counts its ow
   have a slot of a gate. That it's being deleted is saved first, so the next start finishes what was broken off. The remotes
   aren't touched, so a merge that had begun isn't gone on with either. The history of `settings` keeps the older versions of
   its files, also in the backup, and `#help` says so. What Git ignores there never gets into it.
-- **What you ask for with `swarmcafe projects`** is checked at once, so a wrong address or name is refused before anything
-  happens. Then it's a file in `orders/`, which the swarm takes in like what you write in the chat. Without a swarm that runs,
+- **What you ask for with a project**, such as adding or archiving it, is checked at once, so a wrong address or name is refused before anything
+  happens. Then it's a file in `orders/`, which the swarm takes in. When it's stopped before that,
   the next start does it. The check counts what you've asked for before and isn't done yet, so the last thing that you say
   about a project counts, or is refused with the reason. When it can't be done any more by then, `#help` says why. A file
   that is still there after a crash isn't done twice.
@@ -216,7 +218,11 @@ Epics, stories and tasks are the same kind of record. Each project counts its ow
     starts its sign-in. It covers every repository that you can reach.
   - What you signed in with last counts, also where the other way is saved too. The apps stay saved. One from before there
     could be several is still used for its owner.
-- Every `login` works while the swarm runs, and counts at once. `swarmcafe logout` removes a sign-in: whoever works with it
+- The website signs in to all of these with the same code, and `swarmcafe login` is there for a terminal. For your own account, it runs
+  the sign-in of `gh` and shows its code.
+- Each sign-in for GitHub has the time at which it was found to work. So what you were told about it before that isn't shown any more.
+  When GitHub refuses the new one too, the accounts on the website say so as soon as it was tried. `#help` doesn't say it twice.
+- Every sign-in works while the swarm runs, and counts at once. `swarmcafe logout` removes a sign-in: whoever works with it
   finishes, and nobody starts with it.
 - `check` tries the sign-in for GitHub. When GitHub can't be reached, it says so, and that is no problem of the settings.
 
@@ -321,8 +327,8 @@ There are two schemas, each with its own versions, snapshots and migrations: `st
 
 - Every copy is kept until you remove it or the project, and none ever replaces another. Only a start that failed is no reason
   for a second one: the next start uses the same copy as long as the database hasn't changed.
-- `tickets`, `chat` and `projects` never migrate. With an older database they say to run `serve` first. One that is reading while the
-  database is migrated sees the old state to its end.
+- Only `serve` migrates. The website never does: a project whose database is still an older one only has the line that says why it doesn't
+  run. Whoever is reading while the database is migrated sees the old state to its end.
 - A database from a newer version of swarm.cafe is refused, and so is one with a version that was withdrawn. Only its project
   stays out then. When it's `shared.db`, `serve` refuses to start. For a withdrawn version you're
   told which copy to put back. `swarm.db-wal` and `swarm.db-shm` have to be removed then, or SQLite would mix them with the

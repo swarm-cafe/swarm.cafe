@@ -1,0 +1,24 @@
+.employee { flex: 1; min-height: 0; overflow: auto; font-size: 14px; }
+.employee .middle { width: 700px; max-width: 100%; margin: 0 auto; padding: 48px 20px 60px; }
+.employee header { display: flex; align-items: center; gap: 18px; }
+.employee header div { min-width: 0; }
+.employee h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.employee header p, .employee .none, .employee small, .employee .when { color: var(--muted); }
+.employee .gone { margin-top: 18px; color: var(--waits); }
+.employee h2 { margin: 28px 0 10px; font-size: 14px; font-weight: 600; }
+.employee .lines { overflow: hidden; border: 1px solid var(--card-border); border-radius: 10px; background: var(--card-bg); }
+.employee .lines a { display: flex; align-items: center; color: var(--fg); text-decoration: none; }
+.employee .lines a + a { border-top: 1px solid var(--card-border); }
+.employee .lines a:hover { background: var(--card-chosen); }
+.employee .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.employee .going { gap: 14px; min-height: 60px; padding: 11px 16px; }
+.employee .going b { font-weight: 600; }
+.employee .going small { display: block; margin-top: 1px; font-size: 13px; }
+.employee .pulse { flex: none; width: 10px; height: 10px; margin: 0 4px; border-radius: 50%; background: var(--working); }
+.employee .watch { flex: none; padding: 4px 10px; border: 1px solid var(--card-border-hover); border-radius: 7px; background: var(--card-chosen); font-size: 13px; }
+.employee .before { gap: 9px; height: 38px; padding: 0 12px; }
+.employee .before .icon { flex: none; width: 14px; height: 14px; color: var(--muted); }
+.employee .when { flex: none; font-size: 13px; }
+.employee .channels { display: flex; flex-wrap: wrap; gap: 8px; }
+.employee .channels a { padding: 4px 11px; border: 1px solid var(--card-border); border-radius: 7px; background: var(--card-bg); color: var(--fg); font-size: 13px; text-decoration: none; }
+.employee .channels a:hover { border-color: var(--card-border-hover); }

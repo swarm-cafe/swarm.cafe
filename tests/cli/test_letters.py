@@ -1,4 +1,4 @@
-"""The files in which a command leaves what you write, and how the swarm takes them in."""
+"""The files in which the website leaves what you write, and how the swarm takes them in."""
 
 import os
 from collections.abc import Generator
@@ -58,7 +58,8 @@ def test_what_the_swarm_refuses_is_said_and_removed(there: SwarmUnderTest):
     there.tick()
     assert files(there) == [] and there.all("SELECT text FROM chat_message") == [("Hello",)]
     message, reaction, seen = [line for line in there.says if "isn't" in line and "since" in line]
-    assert "there is no channel #sales" in message and "Any\nnews?" in message
+    assert "there is no channel #sales" in message and "Its text is in #help" in message
+    assert "Any" not in message and "news?" not in message  # it could have a secret in it
     assert "there is no message 999" in reaction and "👍" in reaction
     assert "999" in seen
 
@@ -86,7 +87,7 @@ def test_they_keep_their_order(tmp_path: Path):
 
 
 def test_one_that_isnt_finished_or_is_gone_isnt_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """The swarm can take one in while a command looks at them."""
+    """The swarm can take one in while the website looks at them."""
     folder = tmp_path / "chat"
     assert letters.read(folder) == []
     for id in ("1", "2"):

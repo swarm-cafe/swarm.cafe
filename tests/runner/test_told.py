@@ -12,7 +12,7 @@ from swarm_cafe.core.told import Told
 from swarm_cafe.workflow.shared import TRIES
 from swarm_cafe.workflow.types import DEV_LEAD, ENGINEERING_MANAGER, PRODUCT_MANAGER, SWARM
 from tests.runner.conftest import Opens
-from tests.support.swarms import HAND_IN, SwarmUnderTest, does, says
+from tests.support.swarms import HAND_IN, PAGES, SwarmUnderTest, does, says
 
 MANAGER = "engineering manager"  # nobody in these teams is one, so it's only a name
 ONE = f"echo one > one\n{HAND_IN}"
@@ -58,6 +58,10 @@ def once(there: SwarmUnderTest, where: str, author: str, *words: str) -> str:
     return text
 
 
+def thread_at(thread: str, channel: str) -> str:
+    return f"{PAGES}/channels/{channel}/{thread}"
+
+
 def printed(there: SwarmUnderTest, text: str) -> bool:
     return f"for you: {text}" in there.says
 
@@ -74,7 +78,7 @@ def test_a_merged_epic_is_told_in_the_thread_that_it_comes_from(running_swarm: S
     there.you(thread, "Yes")
     epic = there.one("SELECT id FROM ticket WHERE level = 'epic'")
     there.until(lambda: there.state(epic) == "done")
-    assert printed(there, once(there, thread, "Pam", f"epic {epic}, I'd like a cart, is merged", "write"))
+    assert printed(there, once(there, thread, "Pam", f"epic #{epic}, I'd like a cart, is merged", "#product"))
 
 
 @pytest.mark.rule("R7.4-5")
@@ -82,7 +86,7 @@ def test_a_merged_epic_that_comes_from_nowhere_is_told_on_the_epic(running_swarm
     there = running_swarm
     epic = there.epic(ONE)
     there.until(lambda: there.state(epic) == "done")
-    once(there, f"#{epic}", "Pam", f"epic {epic}, An epic, is merged into main")
+    once(there, f"#{epic}", "Pam", f"epic #{epic}, An epic, is merged into main")
 
 
 @pytest.mark.rule("R11.3-2")
@@ -90,7 +94,7 @@ def test_the_next_wish_goes_to_general_without_a_channel_for_products(opens: Ope
     with opens(channels={"dev": ["Ada"]}) as there:
         epic = there.epic(ONE)
         there.until(lambda: there.state(epic) == "done")
-        text = once(there, f"#{epic}", "Pam", "is merged into main", 'write "#general" "<what you want>"')
+        text = once(there, f"#{epic}", "Pam", "is merged into main", "write it in #general")
         assert "#product" not in text
 
 
@@ -98,7 +102,7 @@ def test_an_epic_that_waits_for_your_approval(opens: Opens):
     with opens(approval="owner") as there:
         epic = there.epic(ONE)
         there.until(lambda: there.state(epic) == "blocked")
-        text = once(there, f"#{epic}", "Pam", f"epic {epic}", "waits for your approval", f'write "#{epic}"')
+        text = once(there, f"#{epic}", "Pam", f"epic #{epic}", "waits for your approval", f"answer in #{epic}")
         assert printed(there, text)
         there.approve(epic, f"Yes\n\n{says({'changes-wanted': False})}")
         there.until(lambda: there.state(epic) == "done")
@@ -116,7 +120,8 @@ def test_only_what_the_team_cant_solve_is_told(running_swarm: SwarmUnderTest):
         assert told(there) == []
         there.until(lambda number=number: there.ends(task, DEV_LEAD) == ["failed"] * number)
         there.move_clock(6)
-    text = once(there, f"#{task}", "Pam", f"task {task}, Task 0,", "Which table?", "couldn't answer", "write")
+    text = once(there, f"#{task}", "Pam", f"task #{task}, Task 0,", "Which table?", "couldn't answer")
+    assert f"Answer in #{task}." in text
     assert printed(there, text)
 
 
@@ -137,7 +142,8 @@ def test_an_employee_that_failed_to_answer(running_swarm: SwarmUnderTest):
         there.move_clock(6)
     thread = str(there.one("SELECT min(id) FROM chat_message"))
     what = f"Ada couldn't answer in thread {thread} of #dev"
-    assert printed(there, once(there, thread, "Pam", what, "without an answer", "how is it going?", '"@ada '))
+    again = f"write to `@ada` again in {thread_at(thread, 'dev')}"
+    assert printed(there, once(there, thread, "Pam", what, "how is it going?", again))
     assert len(there.sessions("Ada")) == TRIES + 1  # the restart tried it again, and it's still the same problem
     there.you(thread, f"@ada and now?\n\n{does('true')}")
     for _ in range(TRIES):
@@ -170,7 +176,7 @@ def test_a_model_that_cant_decide_what_you_said(running_swarm: SwarmUnderTest):
     for _ in range(TRIES):
         quiet(there)
         there.move_clock(6)
-    text = once(there, f"#{epic}", "Pam", f"epic {epic}, An epic, waits", "couldn't decide", "maybe", f'"#{epic}"')
+    text = once(there, f"#{epic}", "Pam", f"epic #{epic}, An epic, waits", "couldn't decide", "maybe", f"in #{epic}")
     assert printed(there, text) and len(there.ends(epic, SWARM)) == TRIES + 1
 
 
@@ -196,7 +202,8 @@ def test_a_thread_that_reached_the_limit(running_swarm: SwarmUnderTest):
     quiet(there)
     (_, (where, author, text)) = told(there)
     assert (where, author) == (str(thread), MANAGER) and printed(there, text)
-    assert "nobody wakes up any more" in text and "The work on tickets goes on" in text and f"write {thread}" in text
+    assert "nobody wakes up any more" in text and "The work on tickets goes on" in text
+    assert thread_at(str(thread), "general") in text
     there.close()
     there.restart()
     quiet(there)
@@ -247,7 +254,7 @@ def test_a_refused_sign_in(running_swarm: SwarmUnderTest):
     there.until(lambda: there.ends(task) == ["interrupted"])
     quiet(there)
     (text,) = there.told()
-    assert "The sign-in for scripted is refused" in text and "swarmcafe login scripted" in text
+    assert "The sign-in for scripted is refused" in text and "Sign in again under Settings, Accounts" in text
     there.close()
     there.restart()
     quiet(there)
@@ -261,6 +268,8 @@ def test_a_wake_up_call_that_fails(running_swarm: SwarmUnderTest):
         quiet(there)
         there.move_clock(6)
     text = once(there, "#general", MANAGER, "who has to wake up", "Is it slow?", "start the swarm again")
+    message = str(there.one("SELECT min(id) FROM chat_message"))
+    assert thread_at(message, "general") in text
     assert printed(there, text)
     assert there.one("SELECT count(*) FROM run WHERE chat = 'call' AND how = 'failed'") == TRIES + 1
 
@@ -291,4 +300,4 @@ def test_a_kill_between_telling_and_saying_tells_it_once(running_swarm: SwarmUnd
     there.restart()
     quiet(there)
     assert [where for where, _, _ in told(there)] == [f"#{epic}"]
-    assert len([line for line in there.says if line.startswith(f"for you: epic {epic}, ")]) == 1
+    assert len([line for line in there.says if line.startswith(f"for you: epic #{epic}, ")]) == 1

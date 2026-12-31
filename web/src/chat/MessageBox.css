@@ -1,0 +1,43 @@
+.message-box { flex: none; margin: 0 20px 20px; font-family: var(--chat-font); }
+.message-box .before { padding: 0 2px 6px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.message-box .before button { padding: 0; color: var(--link); }
+.message-box .before button:hover { text-decoration: underline; }
+.message-box .refused { padding: 6px 2px 0; color: var(--hl-del); font-size: 13px; overflow-wrap: anywhere; }
+.message-box .box { position: relative; border: 1px solid var(--box-border); border-radius: 8px; background: var(--bg-2); }
+.message-box .box:focus-within { border-color: var(--muted); }
+
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px 6px; color: var(--muted); }
+.toolbar button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 6px; font-size: 14px; }
+.toolbar button:hover { background: var(--border); color: var(--fg); }
+.toolbar button[aria-pressed='true'] { background: var(--border); color: var(--fg); }
+.toolbar .line { width: 1px; height: 18px; margin: 0 4px; background: var(--border); }
+.message-box .address { display: flex; gap: 8px; padding: 4px 12px 8px; }
+.message-box .address input { flex: 1; min-width: 0; padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px; outline: 0; background: var(--bg); color: var(--fg); font: inherit; font-size: 14px; }
+.message-box .address input:focus { border-color: var(--link); }
+.message-box .address button { color: var(--link); font-size: 14px; }
+.message-box .address button:disabled { color: var(--muted); }
+
+.message-box .writing { max-height: 40vh; overflow: auto; }
+.message-box .tiptap { min-height: 34px; padding: 6px 14px; }
+.message-box .tiptap > * { margin-bottom: 0; }
+.message-box .tiptap > pre, .message-box .tiptap > blockquote { margin: 4px 0; }
+.message-box .empty .tiptap::before { content: attr(aria-label); position: absolute; color: var(--muted); pointer-events: none; }
+
+.message-box .below { position: relative; display: flex; align-items: center; justify-content: space-between; padding: 2px 6px 6px; color: var(--muted); }
+.message-box .below > button { display: grid; place-items: center; width: 30px; height: 28px; padding: 0; border-radius: 6px; }
+.message-box .below > button:hover:enabled { background: var(--border); color: var(--fg); }
+.message-box .below > .send:enabled { background: var(--accent); color: var(--accent-fg); }
+.message-box .below > .send:hover:enabled { background: var(--accent); color: var(--accent-fg); filter: brightness(1.1); }
+.message-box .below > .send:disabled { opacity: .6; }
+.message-box .picking { position: absolute; z-index: 4; bottom: 38px; left: 6px; }
+
+.suggestions { max-height: 320px; padding: 6px; overflow: auto; border: 1px solid var(--menu-border); border-radius: 10px; background: var(--menu-bg); box-shadow: var(--menu-shadow); }
+.box > .suggestions { position: absolute; z-index: 4; right: 0; bottom: calc(100% + 6px); left: 0; }
+.suggestions [role='option'] { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 3px 10px; border-radius: 6px; font-size: 14px; cursor: pointer; }
+.suggestions [role='option']:hover { background: var(--menu-hover); }
+.suggestions [aria-selected='true'], .suggestions [aria-selected='true']:hover { background: var(--sb-active); color: var(--sb-active-fg); }
+.suggestions small, .suggestions .number { flex: none; color: var(--muted); font-size: 13px; }
+.suggestions .sign { width: 22px; color: var(--muted); text-align: center; }
+.suggestions [aria-selected='true'] :is(small, .number, .sign) { color: inherit; }
+.suggestions b, .suggestions .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.suggestions .what { font-weight: 400; }

@@ -21,6 +21,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from itertools import pairwise
+from threading import Event
 
 from swarm_cafe.providers import NoLogin
 
@@ -52,18 +53,21 @@ _INSTALL = (
     "command the token on standard input"
 )
 _AGAIN = "Run the same command again"  # it isn't named, since only `swarmcafe` knows its options
+_INSTALL_THERE = "Install it there, and try again"
+_TRY_AGAIN = "Try it again"
 
 
 def program() -> str:
     """Where Claude Code is. Raises `NoLogin`."""
     there = shutil.which("claude")
     if there is None:
-        raise NoLogin(f"Claude Code isn't on this machine. {_INSTALL}")
+        on_the_website = f"Claude Code isn't on the machine that the swarm runs on. {_INSTALL_THERE}"
+        raise NoLogin(f"Claude Code isn't on this machine. {_INSTALL}", on_the_website)
     return there
 
 
-def login(show: Callable[[str], None], ask: Callable[[str], str]) -> str:
-    """The token. Raises `NoLogin`. How `show` and `ask` work is said at `Provider.login`."""
+def login(show: Callable[[str], None], ask: Callable[[str], str], stop: Event) -> str:
+    """The token. Raises `NoLogin`. How `show`, `ask` and `stop` work is said at `Provider.login`."""
     claude = program()
     # with a folder of its own for settings, it doesn't touch the sign-in that Claude Code has on this machine
     with tempfile.TemporaryDirectory(prefix="swarmcafe-login-", ignore_cleanup_errors=True) as folder:
@@ -83,12 +87,13 @@ def login(show: Callable[[str], None], ask: Callable[[str], str]) -> str:
                     start_new_session=True,  # Ctrl-C is for `swarmcafe`, which ends it
                 )
             except OSError as failed:
-                raise NoLogin(f"Claude Code doesn't start: {failed}. {_INSTALL}") from None
+                why = f"Claude Code doesn't start: {failed}"
+                raise NoLogin(f"{why}. {_INSTALL}", f"{why}. {_INSTALL_THERE}") from None
             finally:
                 os.close(its)
             try:
                 show("Your browser opens. Agree there that the swarm may use your Claude account.")
-                return _Login(process, ours, show, ask).token()
+                return _Login(process, ours, show, ask, stop).token()
             finally:
                 _end(process)
         finally:
@@ -122,12 +127,18 @@ class _Steady:
 
 class _Login:
     def __init__(
-        self, process: subprocess.Popen[bytes], terminal: int, show: Callable[[str], None], ask: Callable[[str], str]
+        self,
+        process: subprocess.Popen[bytes],
+        terminal: int,
+        show: Callable[[str], None],
+        ask: Callable[[str], str],
+        stop: Event,
     ):
         self._process = process
         self._terminal = terminal
         self._show = show
         self._ask = ask
+        self._stop = stop
         self._screen = Screen(_WIDTH, _HEIGHT)
         self._token: str | None = None  # the last one drawn, even when it's wiped away again
         self._told: set[str] = set()  # lines of the program that you know or don't have to
@@ -137,13 +148,16 @@ class _Login:
         token, link, answer = _Steady(), _Steady(), _Steady()
         asking = typed = False
         while (now := time.monotonic()) < until:
+            if self._stop.is_set():
+                raise NoLogin("it was cancelled")
             ended = self._process.poll() is not None  # before reading, so nothing it wrote is missed
             self._read(_TURN)
             found = token.look(now, self._token)
             if found or ended and (found := token.seen):
                 return found
             if ended:
-                raise NoLogin(self._why())
+                why = self._why()
+                raise NoLogin(f"{why}\n{_AGAIN}", f"{why}\n{_TRY_AGAIN}")
             if not asking and (there := link.look(now, self._screen.find(_LINK))):
                 self._show(f"If no browser has opened, open this link: {there}")
                 asking = True
@@ -156,7 +170,8 @@ class _Login:
                     if sentence not in self._told:
                         self._told.add(sentence)
                         self._show(f"Claude Code says: {sentence}")
-        raise NoLogin(f"nobody agreed within {LIMIT / 60:.0f} minutes. {_AGAIN}")
+        why = f"nobody agreed within {LIMIT / 60:.0f} minutes"
+        raise NoLogin(f"{why}. {_AGAIN}", f"{why}. {_TRY_AGAIN}")
 
     def _read(self, wait: float) -> None:
         """Everything that is there. Its end isn't the program's: a browser can hold the terminal too."""
@@ -183,11 +198,15 @@ class _Login:
             self._token = found
 
     def _type(self, line: str) -> None:
+        def shown() -> int:
+            return sum(row.count(line) for row in self._screen.rows()) if line else 0
+
+        before = shown()  # the same one can be there from an earlier try
         try:
             os.write(self._terminal, line.encode())
             # Enter in the same piece would be a part of the text, so the program has to have shown the text before
             until = time.monotonic() + _SHOWN
-            while line and time.monotonic() < until and not any(line in row for row in self._screen.rows()):
+            while line and time.monotonic() < until and shown() <= before:
                 self._read(_TURN)
             os.write(self._terminal, b"\r")
         except OSError:
@@ -202,7 +221,7 @@ class _Login:
         code = self._process.returncode
         how = f"failed with exit code {code}" if code else "ended without giving a token"
         said = [sentence for sentence in self._sentences() if sentence not in self._told][-3:]
-        return f"Claude Code {how}{': ' if said else ''}{' '.join(said)}\n{_AGAIN}"
+        return f"Claude Code {how}{': ' if said else ''}{' '.join(said)}"
 
 
 _PIECE = re.compile(

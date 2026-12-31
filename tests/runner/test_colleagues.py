@@ -152,7 +152,7 @@ def test_githubs_approvals_take_the_place_of_yours(
     with on_github(approval="owner") as there:
         epic = there.epic(ONE)
         until_it_waits(there, epic)
-        assert any(f"epic {epic}" in told.text for told in there.core.told())
+        assert any(f"epic #{epic}" in told.text for told in there.core.told())
         github.required_approvals = 1
         there.until(lambda: there.core.told() == [])
         second = there.epic(TWO)

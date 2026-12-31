@@ -7,6 +7,7 @@ import pytest
 
 from swarm_cafe.home import Home
 from swarm_cafe.projects.settings import write_project
+from swarm_cafe.repo.git import GitFailed
 from swarm_cafe.repo.settings_repository import BY_HAND, SYMLINK, File, SettingsRepository
 from tests.repo.conftest import write
 from tests.support.git_daemon import serve
@@ -122,3 +123,40 @@ def test_a_read_only_folder_is_removed_too(folder: Path):
         one.chmod(0o500)
     there.remove("shop", "The project shop is deleted")
     assert not (folder / "shop").exists() and away.stat().st_mode & 0o777 == 0o500
+
+
+def test_what_you_change_while_the_rest_is_committed_is_not_overwritten(folder: Path, monkeypatch: pytest.MonkeyPatch):
+    there = SettingsRepository(folder)
+    there.commit("The settings are new")
+    commit, file = there._commit, folder / "shared.yaml"  # pyright: ignore[reportPrivateUsage]
+
+    def slowly(what: str) -> str | None:
+        done = commit(what)
+        if what == BY_HAND:
+            file.write_text("yours: 1\n")
+        return done
+
+    monkeypatch.setattr(there, "_commit", slowly)
+    there.write("shared.yaml", lambda was: (was or b"") + b"ours: 1\n", "One more")
+    assert file.read_text() == "yours: 1\nours: 1\n"
+
+
+def test_one_file_is_written_in_a_commit_of_its_own(folder: Path):
+    there = SettingsRepository(folder)
+    there.commit("The settings are new")
+    write(folder, {"shop/project.yaml": "author: null\n", "shop/check": "1\n"})
+    (folder / "shop/check").chmod(0o755)
+    there.write("shop/check", lambda was: (was or b"") + b"2\n", "One more")
+    assert git(folder, "log", "--format=%s", "-3").splitlines() == ["One more", BY_HAND, "The settings are new"]
+    assert git(folder, "show", "--format=", "--name-only", "HEAD") == "shop/check"
+    assert (folder / "shop/check").read_text() == "1\n2\n" and (folder / "shop/check").stat().st_mode & 0o777 == 0o755
+    there.write("shop/check", lambda was: was or b"", "Nothing")
+    assert git(folder, "log", "--format=%s", "-1") == "One more"
+
+    there.write("shop/verify", lambda was: b"x\n" if was is None else was, "A new one")
+    assert (folder / "shop/verify").read_text() == "x\n"
+    (folder / ".git/index.lock").touch()
+    for name in ("shop/check", "shop/other"):
+        with pytest.raises(GitFailed):
+            there.write(name, lambda _: b"3\n", "Never")
+    assert (folder / "shop/check").read_text() == "1\n2\n" and not (folder / "shop/other").exists()

@@ -88,8 +88,9 @@ class Talk:
             return reading.messages(con, place)
 
     def new(self) -> list[int]:
+        """What you haven't read in the channels."""
         with self.con() as con:
-            return [message.id for message in reading.new_for_you(con)]
+            return [message for _, _, message in reading.unread(con)]
 
 
 THE_CODER = "coder"

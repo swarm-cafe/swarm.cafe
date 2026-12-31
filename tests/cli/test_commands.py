@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from checks import stamp
 from swarm_cafe.cli import main
 from swarm_cafe.projects.settings import read_shared
 from swarm_cafe.projects.store import ProjectState, shared_store
@@ -64,23 +65,36 @@ def test_login_keeps_the_old_sign_in_when_the_new_one_is_wrong(ready: Commands):
     assert ready.home().sign_in("scripted") == "right"
 
 
-@pytest.mark.parametrize("given", ["scripted my-token", "scripted --token=my-token", "--token my-token"])
-def test_a_token_in_the_command_isnt_repeated(ready: Commands, given: str):
+@pytest.mark.parametrize(
+    ("given", "code"), [("scripted my-token", 1), ("scripted --token=my-token", 2), ("--token my-token", 2)]
+)
+def test_a_token_in_the_command_isnt_repeated(ready: Commands, given: str, code: int):
     said = ready("login", *given.split())
-    assert said.code == 1 and "my-token" not in said.out + said.err
+    assert said.code == code and "my-token" not in said.out + said.err
     assert re.search("never (takes )?a token", said.err)
 
 
-@pytest.mark.parametrize("given", ["login my-token", "my-token", "--help=my-token", "--=my-token"])
-def test_a_token_in_the_wrong_place_isnt_repeated(ready: Commands, given: str):
+@pytest.mark.parametrize(
+    ("given", "code"), [("login my-token", 1), ("my-token", 2), ("--help=my-token", 2), ("--=my-token", 2)]
+)
+def test_a_token_in_the_wrong_place_isnt_repeated(ready: Commands, given: str, code: int):
     said = ready(*given.split())
-    assert said.code == 1 and said.err != "" and "my-token" not in said.out + said.err
+    assert said.code == code and said.err != "" and "my-token" not in said.out + said.err
 
 
-def test_auth_is_no_command_any_more(ready: Commands):
-    said = ready("auth", "scripted", stdin="another")
-    assert said.code == 1 and "there is no such command" in said.err and "{login,logout,check" in said.err
+@pytest.mark.parametrize("command", ["auth", "chat", "tickets", "projects", "configure"])
+def test_what_the_website_does_is_no_command(ready: Commands, command: str):
+    said = ready(command, "scripted", stdin="another")
+    assert said.code == 2 and said.out == ""
+    assert "there is no such command" in said.err and "{login,logout,check,serve,remove}" in said.err
     assert ready.home().sign_in("scripted") == "right"
+
+
+def test_nothing_names_a_command_that_is_gone():
+    read = (".py", ".md", ".yaml", ".toml", ".sql", ".json")
+    gone = re.compile(r"swarmcafe[\s\"']+(auth|chat|tickets|projects|configure)\b")
+    files = [file for file in (stamp.ROOT / "src/swarm_cafe").rglob("*") if file.suffix in read]
+    assert len(files) > 50 and [str(file) for file in files if gone.search(file.read_text())] == []
 
 
 def test_login_needs_no_project(swarmcafe: Commands):
@@ -472,7 +486,7 @@ CASES: list[tuple[Callable[[Commands], None], str, str, str]] = [
     (nothing, "login scripted", "there was no token on standard input", "Run `swarmcafe login scripted` at a terminal"),
     (nothing, "serve --namespace a/b", "'a/b' can't be the name of a namespace", "Use letters, digits"),
     (nothing, "remove --namespace x", "there is no namespace x", "There is default"),
-    (nothing, "dance", "there is no such command", "{login,logout,check,serve,chat,tickets,projects,remove}"),
+    (nothing, "dance", "there is no such command", "{login,logout,check,serve,remove}"),
     (nothing, "check now", "more than `check` takes", "usage: swarmcafe"),
     (nothing, "", "are required: command", "usage: swarmcafe"),
 ]
@@ -485,7 +499,7 @@ def test_every_refusal_says_how_to_fix_it(ready: Commands, case: tuple[Callable[
     breaks, command, wrong, to_do = case
     breaks(ready)
     said = ready(*command.split())
-    assert said.code == 1
+    assert said.code == (2 if to_do.startswith(("usage", "{")) else 1)
     assert wrong in said.err and to_do in said.err
     assert ready.machine().jobs == []
 
@@ -524,10 +538,17 @@ def test_the_swarm_starts_without_a_project_and_without_an_account(ready: Comman
     assert checked.code == 0 and how in checked.out
     no_project(ready)
     said = ready("check")
-    assert said.code == 0 and "project: there is none. Add one with `swarmcafe projects add <address>" in said.out
+    how = 'Add one on the website, which "swarmcafe serve" starts'
+    assert said.code == 0 and f"project: there is none. {how}" in said.out
 
 
 # ---- namespaces -----------------------------------------------------------------------------------------------------
+
+
+def test_a_command_to_run_names_the_namespace(ready: Commands, project: Project):
+    ready.configure(project.address, "other")
+    said = ready("check", "--namespace", "other")
+    assert "Run `swarmcafe login scripted --namespace other`" in said.out
 
 
 @pytest.mark.rule("R8.1-1")

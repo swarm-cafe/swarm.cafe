@@ -2,7 +2,7 @@
 
 import queue
 from collections.abc import Callable, Sequence
-from concurrent.futures import Future
+from concurrent.futures import Future, wait
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
@@ -45,6 +45,13 @@ SUITE_GONE = (
 )
 
 
+class NobodyThere(Exception):
+    """The loop hasn't begun yet, or is stopping. What was asked is never done."""
+
+    def __init__(self) -> None:
+        super().__init__("The swarm is starting or stopping, so this wasn't done. Try it again in a moment")
+
+
 class Desk[C = Core]:
     """The loop's thread is the only one that uses the core. All others ask here, and wait. So it is with what else
     belongs to that thread."""
@@ -54,23 +61,51 @@ class Desk[C = Core]:
         self._core = core
         self._stop_waiting = stop_waiting or Event()
         self._asked: queue.SimpleQueue[tuple[Callable[[C], Any], Future[Any]]] = queue.SimpleQueue()
+        self._closed = Event()
 
-    def ask[T](self, call: Callable[[C], T]) -> T:
+    def ask[T](self, call: Callable[[C], T], patience: float | None = None) -> T:
+        """`patience`: the seconds until the loop has to begin with it. Else, or when the desk is closed before that, it
+        raises `NobodyThere`, and the call is never made."""
         answer = Future[T]()
         self._asked.put((call, answer))
         self._stop_waiting.set()
-        return answer.result()
+        if self._closed.is_set():  # looked at after the put, so either this or `close` finds it
+            self._refuse()
+        wait([answer], patience)
+        if answer.cancel():
+            raise NobodyThere
+        return answer.result()  # it has begun, so it also ends
 
-    def work_off(self, wait: float) -> None:
-        """Everything that was asked. Only the loop's thread calls this. It waits so many seconds for the first one."""
+    def work_off(self, seconds: float) -> None:
+        """Everything that was asked. Only the loop's thread calls this. It waits this long for the first one."""
         try:
-            call, answer = self._asked.get(timeout=wait) if wait else self._asked.get_nowait()
+            call, answer = self._asked.get(timeout=seconds) if seconds else self._asked.get_nowait()
             while True:
-                try:
-                    answer.set_result(call(self._core))
-                except Exception as error:
-                    answer.set_exception(error)
+                if answer.set_running_or_notify_cancel():
+                    try:
+                        answer.set_result(call(self._core))
+                    except Exception as error:
+                        answer.set_exception(error)
                 call, answer = self._asked.get_nowait()
+        except queue.Empty:
+            pass
+
+    @property
+    def closed(self) -> Event:
+        """For whoever asks and also waits for something else."""
+        return self._closed
+
+    def close(self) -> None:
+        """Nobody works anything off any more. What still waits is refused at once, and so is what comes later."""
+        self._closed.set()
+        self._refuse()
+
+    def _refuse(self) -> None:
+        try:
+            while True:
+                _, answer = self._asked.get_nowait()
+                answer.cancel()
+                answer.set_running_or_notify_cancel()  # only this wakes up who waits for it
         except queue.Empty:
             pass
 

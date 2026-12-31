@@ -7,8 +7,10 @@ interface Props {
   children: ReactNode
   /** the side pane, when something is opened next to the page */
   side?: ReactNode
+  /** a line above everything */
+  top?: ReactNode
 }
 
-export function Frame({ sidebar, children, side }: Props) {
-  return <div className="frame">{sidebar}<main>{children}</main>{side}</div>
+export function Frame({ sidebar, children, side, top }: Props) {
+  return <div className={`frame ${top ? 'with-top' : ''}`}>{top && <header className="top">{top}</header>}{sidebar}<main>{children}</main>{side}</div>
 }

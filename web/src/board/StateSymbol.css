@@ -1,0 +1,16 @@
+.state-symbol { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.state-symbol .full { fill: currentColor; stroke: none; }
+.state-symbol .part { stroke-width: 4; stroke-linecap: butt; }
+.state-symbol path { stroke: var(--st-sign); }
+.state-symbol.backlog { color: var(--st-backlog); stroke-dasharray: 2 1.7; }
+.state-symbol.ready { color: var(--st-ready); }
+.state-symbol.blocked { color: var(--st-blocked); }
+.state-symbol.in_progress { color: var(--st-in-progress); }
+.state-symbol.product_review { color: var(--st-product-review); }
+.state-symbol.code_review { color: var(--st-code-review); }
+.state-symbol.qa_review { color: var(--st-qa-review); }
+.state-symbol.ci { color: var(--st-ci); }
+.state-symbol.release { color: var(--st-release); }
+.state-symbol.done { color: var(--st-done); }
+.state-symbol.cancelled { color: var(--st-cancelled); }
+.state-symbol.cancelled path { stroke: var(--bg); }

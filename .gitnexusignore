@@ -4,6 +4,8 @@ tests/docker/rust-project/Cargo.lock
 dvc.lock
 web/package-lock.json
 web/pictures/
+web/src/data.ts
+web/src/workflow/definition.ts
 src/swarm_cafe/store/migrations/
 src/swarm_cafe/projects/shared_migrations/
 tests/migrations/example/000*

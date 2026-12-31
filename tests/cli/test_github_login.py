@@ -18,10 +18,11 @@ from urllib.request import HTTPRedirectHandler, build_opener
 import pytest
 
 from swarm_cafe.connectors import github_login
+from swarm_cafe.connectors.github_api import Anybody, AppApi
 from swarm_cafe.repo.central import github_repository
 from swarm_cafe.repo.git import Git
 from tests.support.commands import Commands, Ended, Screen, Terminal, ctrl_c
-from tests.support.fake_github import FakeGitHub
+from tests.support.fake_github import FakeGitHub, nowhere
 
 LINK = "https://github.com/apps/swarm-cafe-1a2b/installations/new"
 GH = """#!{python}
@@ -159,7 +160,7 @@ def there(swarmcafe: Commands, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 def test_an_app_is_made_installed_and_saved(there: There):
     said = there.login("", there.agree)  # it's the first way, so Enter is enough
     assert (said.code, said.err) == (0, "") and "works, and it's saved" in said.out
-    assert there.saved.keys() == {"way", "id", "slug", "client_id", "pem"} and there.saved["way"] == "app"
+    assert there.saved.keys() == {"way", "id", "slug", "client_id", "pem", "since"} and there.saved["way"] == "app"
     file = there.swarmcafe.home().folder / "sign-ins.json"
     assert stat.S_IMODE(file.stat().st_mode) == 0o600
     assert "PRIVATE KEY" not in said.out and "app-token" not in said.out
@@ -223,6 +224,33 @@ def test_a_code_that_github_refuses(there: There):
     assert said.code == 1 and "Not Found" in said.err and there.saved is None
 
 
+def test_github_is_away_when_the_browser_comes_back(there: There, monkeypatch: pytest.MonkeyPatch):
+    """The code is still good then, so it's said nowhere."""
+    pages: list[str] = []
+
+    def browser() -> None:
+        _, state, _ = there.form()
+        monkeypatch.setattr(github_login, "Anybody", lambda _: Anybody(nowhere()))  # pyright: ignore[reportUnknownLambdaType]
+        status, text, _ = get(f"{there.page}created?code=unused-c0de&state={state}")
+        assert status == 502
+        pages.append(text)
+
+    said = there.login("1", browser)
+    assert said.code == 1 and "GitHub can't be reached" in said.err and there.saved is None
+    assert "unused-c0de" not in said.out + said.err + pages[0]
+
+
+def test_the_sign_ins_are_damaged_when_the_browser_comes_back(there: There):
+    def browser() -> None:
+        _, state, _ = there.form()
+        (there.swarmcafe.home().folder / "sign-ins.json").write_text("{")
+        status, text, _ = get(f"{there.page}created?code={there.fake.code}&state={state}")
+        assert status == 502 and "sign-ins.json is damaged" in text
+
+    said = there.login("1", browser)
+    assert said.code == 1 and "couldn't be saved" in said.err and "`swarmcafe login <provider>`" in said.err
+
+
 def test_over_ssh_it_says_how_to_get_there(there: There, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("SSH_CONNECTION", "10.0.0.2 50000 10.0.0.1 2222")
     said = there.login("1", there.agree)
@@ -272,6 +300,41 @@ def test_an_app_of_somebody_else_isnt_taken_again(there: There):
     assert there.page and there.saved["pem"] != first["pem"]
 
 
+def and_then_it_is_gone(there: There, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """Somebody disconnects the app while GitHub says whose it is."""
+    asks = AppApi.owner
+
+    def owner(api: AppApi) -> str:
+        found = asks(api)
+        there.swarmcafe.home().remove_sign_ins([name])
+        return found
+
+    monkeypatch.setattr(AppApi, "owner", owner)
+
+
+@pytest.mark.parametrize("name", ["github:acme", "github"])  # the other one is from when there was only one app
+def test_an_earlier_app_that_is_disconnected_meanwhile_is_not_saved_again(
+    there: There, monkeypatch: pytest.MonkeyPatch, name: str
+):
+    assert there.login("1", there.agree).code == 0
+    app = there.swarmcafe.home().sign_ins()["github:acme"]
+    (there.swarmcafe.home().folder / "sign-ins.json").write_text(json.dumps({name: app}))
+    and_then_it_is_gone(there, monkeypatch, name)
+    said = there.login("1")
+    assert said.code == 1 and "the app was disconnected while it was tried" in said.err and there.names == []
+
+
+def test_an_earlier_app_is_tried_although_your_account_was_used_last(there: There, monkeypatch: pytest.MonkeyPatch):
+    """What you sign in with is what is tried, and not the other one that is saved."""
+    assert there.login("1", there.agree).code == 0
+    (there.programs / "token").write_text(there.fake.token)
+    assert there.login("2").code == 0
+    there.fake.installed = False
+    monkeypatch.setattr(github_login, "LIMIT", 0.2)
+    said = there.login("1")
+    assert said.code == 1 and "isn't installed for acme/shop" in said.out
+
+
 def test_ctrl_c_ends_it(there: There):
     said = there.login("1", ctrl_c)
     assert said.code == 130 and there.saved is None
@@ -286,7 +349,7 @@ def test_your_own_account(there: There):
     said = there.login("2")
     assert said.code == 0 and "can't approve" in said.out
     assert [line.split(" --")[0] for line in there.ran] == ["auth token", "auth login", "auth token"]
-    assert there.saved == {"way": "account"}
+    assert there.saved["way"] == "account"
     assert there.fake.token not in said.out + (there.swarmcafe.home().folder / "sign-ins.json").read_text()
 
     (there.programs / "ran").unlink()
@@ -315,6 +378,13 @@ def test_an_account_that_may_not_change_the_ci(there: There):
     assert "`gh auth refresh --scopes workflow`" in said.err and "Then run `swarmcafe login github` again" in said.err
     there.fake.scopes = "gist, repo, workflow"
     assert there.login("2").code == 0
+
+
+def test_gh_has_a_token_that_github_refuses(there: There):
+    (there.programs / "token").write_text("a-revoked-one")
+    said = there.login("2")
+    assert said.code == 1 and "Sign in again with `gh auth login`" in said.err and there.saved is None
+    assert not any("login" in line for line in there.ran)
 
 
 def test_without_gh_it_says_how_to_install_it(there: There):
@@ -356,7 +426,15 @@ def test_your_own_account_needs_no_project(there: There):
     there.project(None)
     (there.programs / "token").write_text(there.fake.token)
     said = there.login("2")
-    assert said.code == 0 and "Which one is it for?" not in said.out and there.saved == {"way": "account"}
+    assert said.code == 0 and "Which one is it for?" not in said.out and there.saved["way"] == "account"
+
+
+def test_a_revoked_token_is_found_without_a_project(there: There):
+    there.project(None)
+    (there.programs / "token").write_text("a-revoked-one")
+    said = there.login("2")
+    assert said.code == 1 and "GitHub doesn't accept the sign-in any more" in said.err and there.saved is None
+    assert "a-revoked-one" not in said.out + said.err
 
 
 @pytest.mark.rule("R9.1-9")
@@ -380,9 +458,21 @@ def test_your_own_account_keeps_the_app_of_step_6(there: There):
     said = there.login("2")
     assert said.code == 0 and "where an app was: for acme" in said.out
     saved = there.swarmcafe.home().sign_ins()
-    assert saved["github:acme"] == app and json.loads(saved["github"]) == {"way": "account"}
+    assert saved["github:acme"] == app and json.loads(saved["github"])["way"] == "account"
     again = there.login("1")
     assert again.code == 0 and "used again" in again.out and there.saved["way"] == "app"
+
+
+def test_the_app_of_step_6_is_disconnected_while_your_own_account_takes_its_place(
+    there: There, monkeypatch: pytest.MonkeyPatch
+):
+    assert there.login("1", there.agree).code == 0
+    app = there.swarmcafe.home().sign_ins()["github:acme"]
+    (there.swarmcafe.home().folder / "sign-ins.json").write_text(json.dumps({"github": app}))
+    (there.programs / "token").write_text(there.fake.token)
+    and_then_it_is_gone(there, monkeypatch, "github")
+    assert there.login("2").code == 0
+    assert there.names == ["github"] and there.saved["way"] == "account"
 
 
 def test_check_without_a_sign_in_and_without_github(there: There):

@@ -1,0 +1,21 @@
+.search { position: relative; width: 100%; max-width: 640px; }
+.search label { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--sb-hover); color: var(--sb-muted); font-size: 14px; cursor: text; }
+.search.open label { border-color: var(--link); }
+.search label .icon { flex: none; width: 16px; height: 16px; }
+.search input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: var(--sb-fg); font: inherit; }
+.search input::placeholder { color: var(--sb-muted); }
+.search kbd { flex: none; font: inherit; font-size: 12px; }
+.search .results { position: absolute; z-index: 6; top: 36px; right: 0; left: 0; max-height: min(560px, 80vh); padding: 8px; overflow-y: auto; border: 1px solid var(--menu-border); border-radius: 10px; background: var(--menu-bg); box-shadow: var(--menu-shadow); color: var(--fg); }
+.search .results > p { padding: 8px 10px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.search .switch { margin: 0 0 6px; max-width: 100%; }
+.search .switch button { overflow: hidden; text-overflow: ellipsis; }
+.search [role=option] { display: flex; gap: 10px; padding: 7px 10px; border-radius: 7px; color: inherit; font-size: 14px; text-decoration: none; }
+.search [role=option]:hover { background: var(--menu-hover); }
+.search [aria-selected=true], .search [aria-selected=true]:hover { background: var(--sb-active); color: var(--sb-active-fg); }
+.search .sign { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; background: var(--card-chosen); color: var(--muted); }
+.search .content { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.search .head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.search .head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.search .head small { flex: none; max-width: 65%; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.search .text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; color: var(--muted); font-size: 13px; }
+.search [aria-selected=true] :is(.text, small) { color: inherit; }

@@ -239,8 +239,21 @@ def test_only_the_job_that_releases_may_write_and_it_takes_the_tested_commit():
     for name, job in jobs.items():
         tested = {"ref": "${{ github.sha }}", "fetch-depth": 0, "persist-credentials": False}
         assert checkout_of(job)["with"] == tested | files_of_lfs(name)
-    releases = "uv run --no-project --python 3.14 python -m ci.release ${{ github.run_number }}"
-    assert step(jobs["release"], run=releases)
+
+
+def test_a_release_carries_the_package_that_it_builds_itself():
+    """Only the last step gets the token: what builds the website is code of others."""
+    job = workflow("release")["jobs"]["release"]
+    python = "uv run --no-project --python 3.14 python -m"
+    assert [one["run"] for one in steps(job) if "run" in one] == [
+        f"{python} website package",
+        "uv build --clear",
+        f"{python} website packed dist/*.whl",
+        f"{python} ci.release ${{{{ github.run_number }}}} dist/*.whl",
+    ]
+    assert ["env" in one for one in steps(job) if "run" in one] == [False, False, False, True]
+    (node,) = [one for one in steps(job) if one.get("uses", "").startswith("actions/setup-node@")]
+    assert node["with"] == {"node-version-file": ".node-version"}  # and nothing kept from another run
 
 
 def test_the_protection_requires_exactly_the_jobs_of_ci():

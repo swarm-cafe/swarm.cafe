@@ -81,11 +81,10 @@ def test_a_question_that_comes_too_late_is_no_message(building: tuple[Timed, int
 
 
 @pytest.mark.rule("R4.7-4", "R5.5-1", "R5.5-2")
-def test_a_question_to_you_is_new_for_you_and_your_answer_lets_it_go_on(building: tuple[Timed, int]):
+def test_a_question_to_you_tags_you_and_your_answer_lets_it_go_on(building: tuple[Timed, int]):
     chat, task = building
     asked = chat.running.hand(Ask, task, **CODES, asked="owner", text="Which blue?")
     assert tags(chat, asked) == [(HUMAN, 0)] and said(chat, task)[0][2] == "@human Which blue?"
-    assert chat.new() == [asked]
     chat.running.run()
     assert chat.running.state(task) == "blocked"
     wakes_nobody(chat)

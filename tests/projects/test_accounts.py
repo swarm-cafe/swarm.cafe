@@ -4,6 +4,7 @@ if nothing had happened.
 
 import json
 import re
+import threading
 from collections.abc import Generator
 from datetime import timedelta
 from pathlib import Path
@@ -209,7 +210,7 @@ def test_one_message_in_help_for_all(there: Together):
     (told,) = there.told()
     assert told.startswith("The account for scripted is used up since ") and "in all projects" in told
     assert re.search(r"goes on by itself when the limit resets, at (\S+ )?\d\d:\d\d\.", told)
-    assert "load it up" in told and "`swarmcafe login scripted`" in told
+    assert "load it up" in told and "Settings, Accounts" in told
     assert api.said("#general") == shop.said("#general") == []
     there.restart()
     quiet(there)
@@ -228,7 +229,7 @@ def test_damaged_sign_ins_are_told_once_for_all(there: Together):
     epics = [(there[name], there[name].epic(BUILD)) for name in ("api", "shop")]
     quiet(there)
     (told,) = there.told()
-    assert "sign-ins.json" in told
+    assert "sign-ins.json" in told and not re.search(r"\b(swarmcafe|gh) [a-z<]", told)  # you do it on the website
     file.write_text(right)
     there.until(lambda: all(one.state(epic) == "done" for one, epic in epics))
     assert there.told() == [told]
@@ -269,11 +270,14 @@ def test_it_goes_on_after_loading_up(there: Together):
     def asked() -> int:
         return len(list(there.home.trials.glob("account-*")))
 
+    def has_answered() -> bool:
+        return not any(one.name == "account scripted" for one in threading.enumerate())
+
     there.clock.ahead += BETWEEN - timedelta(minutes=2)
     quiet(there)
     assert asked() == 0
     there.clock.ahead += timedelta(minutes=3)
-    there.until(lambda: asked() == 1)
+    there.until(lambda: asked() == 1 and has_answered())  # else it could still find the account loaded up
     for _ in range(20):
         there.tick()
     assert asked() == 1 and shop.ends(task) == ["interrupted"]
@@ -288,7 +292,7 @@ def test_it_goes_on_after_loading_up(there: Together):
 def test_a_refused_sign_in_needs_a_new_one(there: Together):
     shop, epic, task = halted(there, REFUSED)
     (told,) = there.told()
-    assert "The sign-in for scripted is refused" in told and "`swarmcafe login scripted`" in told
+    assert "The sign-in for scripted is refused" in told and "Settings, Accounts" in told
     there.clock.ahead += timedelta(days=2)
     quiet(there)
     there.restart()
@@ -520,7 +524,7 @@ def test_killed_while_it_halts_or_goes_on(tmp_path: Path, point: str):
 
 
 def test_what_was_saved_is_there_after_a_restart(there: Together):
-    """`swarm accounts` and `swarmcafe tickets` read it from there."""
+    """`swarm accounts` and the website read it from there."""
     halted(there, REFUSED)
     there.close()
 

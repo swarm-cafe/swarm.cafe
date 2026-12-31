@@ -1,8 +1,22 @@
-.frame { display: grid; grid-template-columns: 260px minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr); height: 100vh; }
+.frame { container: frame / inline-size; position: relative; display: grid; grid-template-columns: 260px minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr); height: 100vh; }
+.frame.with-top { grid-template-rows: 48px minmax(0, 1fr); }
+.frame .top { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; min-width: 0; padding: 0 20px; border-bottom: 1px solid var(--sb-border); background: var(--sb-bg); color: var(--sb-fg); }
+.frame main { min-width: 0; }
 .frame main, .side-pane { display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
 .side-pane { width: 420px; border-left: 1px solid var(--border); }
+.side-pane.wide { width: 500px; }
 .pane-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 10px 20px; border-bottom: 1px solid var(--border); }
 .pane-head .title { font-weight: 800; font-size: 17px; }
-.pane-head .close { width: 30px; height: 30px; padding: 0; border-radius: 6px; color: var(--muted); }
+.pane-head .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-head .of { margin-left: 8px; color: var(--muted); font-size: 13px; font-weight: 400; }
+.pane-head .close { flex: none; width: 30px; height: 30px; padding: 0; border-radius: 6px; color: var(--muted); }
 .pane-head .close:hover { background: var(--hover); color: var(--fg); }
 .pane-body { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px; }
+.nothing { flex: 1; display: grid; place-items: center; padding: 20px; color: var(--muted); overflow-wrap: anywhere; }
+.nothing a { color: var(--link); }
+
+/* without room for both, what was opened covers the page. app/covers.ts knows the same width */
+@container frame (max-width: 999px) {
+  .frame .side-pane { position: absolute; z-index: 2; inset: 0 0 0 260px; width: auto; border-left: 0; }
+  .frame.with-top .side-pane { top: 48px; }
+}
